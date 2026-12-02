@@ -177,6 +177,11 @@
                                         {{ ($this->editPaymentAction)(['payment' => $m['payment_id']]) }}
                                         {{ ($this->deletePaymentAction)(['payment' => $m['payment_id']]) }}
                                     </div>
+                                @elseif (! empty($m['advance_id']) && auth()->user()?->can('sales.receive_payment'))
+                                    <div class="flex items-center justify-end gap-1">
+                                        {{ ($this->editAdvanceAction)(['advance' => $m['advance_id']]) }}
+                                        {{ ($this->deleteAdvanceAction)(['advance' => $m['advance_id']]) }}
+                                    </div>
                                 @endif
                             </td>
                         </tr>

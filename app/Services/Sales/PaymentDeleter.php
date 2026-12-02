@@ -67,7 +67,11 @@ class PaymentDeleter
         // Un turno cerrado ya fue contado y firmado. Quitarle un cobro deja el
         // cuadre mentiroso para siempre, y nadie lo va a notar hasta la
         // auditoría. Si el turno sigue abierto, los totales se recalculan solos.
-        $turno = $pago->cashSession;
+        //
+        // Excepto el cobro que salio de un abono o anticipo: ese no es plata
+        // del turno (CashSessionSummary lo excluye; la plata se conto cuando
+        // entro el abono), asi que deshacerlo no mueve ningun arqueo.
+        $turno = $pago->customer_advance_id ? null : $pago->cashSession;
 
         if ($turno && $turno->status !== CashRegisterSession::STATUS_OPEN) {
             return sprintf(
@@ -110,7 +114,7 @@ class PaymentDeleter
                 .'no se borra: en contabilidad los errores se corrigen reversando.';
         }
 
-        if ($pago->cash_register_session_id) {
+        if ($pago->cash_register_session_id && ! $pago->customer_advance_id) {
             $consecuencias[] = 'El turno de caja deja de contar este cobro, '
                 .'así que el esperado en caja baja.';
         }

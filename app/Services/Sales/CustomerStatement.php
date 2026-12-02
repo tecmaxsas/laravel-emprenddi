@@ -208,6 +208,9 @@ class CustomerStatement
                         : '')
                     .($advance->reference ? ' — '.$advance->reference : ''),
                 'advance_kind' => $advance->kind ?? CustomerAdvance::ABONO,
+                // Para que el estado de cuenta ofrezca corregir o borrar el
+                // abono desde la misma fila.
+                'advance_id' => $advance->id,
                 'debit' => 0.0,
                 'credit' => round((float) $advance->amount, 2),
             ]);

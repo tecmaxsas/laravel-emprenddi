@@ -8,6 +8,7 @@ use App\Models\CustomerStatementShare;
 use App\Models\Payment;
 use App\Models\SaleInvoice;
 use App\Models\ThirdParty;
+use App\Services\Sales\CustomerAdvanceEditor;
 use App\Services\Sales\CustomerAdvanceService;
 use App\Services\Sales\CustomerStatement;
 use App\Services\Sales\PaymentDeleter;
@@ -448,6 +449,146 @@ class CustomerStatementPage extends Page implements HasActions, HasForms
                         ->send();
                 }
             });
+    }
+
+    /**
+     * Borrar un abono o anticipo registrado desde aquí.
+     *
+     * Los abonos de «Registrar abono» no son cobros de una factura sino plata
+     * que se reparte entre lo que el cliente debe, así que no tenían ningún
+     * botón: un abono mal digitado se quedaba para siempre. Las reglas —qué se
+     * deshace y cuándo no se puede— viven en CustomerAdvanceEditor.
+     */
+    public function deleteAdvanceAction(): Action
+    {
+        return Action::make('deleteAdvance')
+            ->label('Borrar')
+            ->icon('heroicon-o-trash')
+            ->color('danger')
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments) => 'Borrar este '
+                .mb_strtolower($this->abonoDe($arguments)?->etiquetaDelTipo() ?? 'abono'))
+            ->modalDescription(function (array $arguments) {
+                $abono = $this->abonoDe($arguments);
+
+                if (! $abono) {
+                    return 'El abono ya no existe.';
+                }
+
+                $editor = app(CustomerAdvanceEditor::class);
+
+                if ($razon = $editor->motivoParaNoTocar($abono)) {
+                    return 'No se puede borrar: '.$razon;
+                }
+
+                return implode(' ', $editor->consecuencias($abono));
+            })
+            ->modalSubmitActionLabel('Sí, borrar')
+            ->form([
+                Forms\Components\TextInput::make('motivo')
+                    ->label('Motivo')
+                    ->placeholder('Ej. Se registró dos veces')
+                    ->helperText('Queda en la bitácora y en los cobros reversados.')
+                    ->maxLength(200),
+            ])
+            ->action(function (array $arguments, array $data) {
+                $abono = $this->abonoDe($arguments);
+
+                if (! $abono) {
+                    Notification::make()->warning()->title('El abono ya no existe')->send();
+
+                    return;
+                }
+
+                try {
+                    app(CustomerAdvanceEditor::class)->delete($abono, $data['motivo'] ?? null);
+                    $this->generate();
+
+                    Notification::make()->success()
+                        ->title($abono->etiquetaDelTipo().' borrado')
+                        ->body('Los saldos de las facturas y la caja se actualizaron.')
+                        ->send();
+                } catch (\Throwable $e) {
+                    Notification::make()->danger()
+                        ->title('No se pudo borrar')
+                        ->body($e->getMessage())
+                        ->persistent()
+                        ->send();
+                }
+            });
+    }
+
+    /**
+     * Corregir un abono o anticipo: se borra y se vuelve a registrar con los
+     * datos nuevos, y se reparte otra vez entre lo que el cliente debe.
+     */
+    public function editAdvanceAction(): Action
+    {
+        return Action::make('editAdvance')
+            ->label('Corregir')
+            ->icon('heroicon-o-pencil-square')
+            ->color('warning')
+            ->modalHeading(fn (array $arguments) => 'Corregir este '
+                .mb_strtolower($this->abonoDe($arguments)?->etiquetaDelTipo() ?? 'abono'))
+            ->modalDescription(function (array $arguments) {
+                $abono = $this->abonoDe($arguments);
+
+                if ($abono && ($razon = app(CustomerAdvanceEditor::class)->motivoParaNoTocar($abono))) {
+                    return 'No se puede corregir: '.$razon;
+                }
+
+                return 'Se reemplaza: el actual se borra (sus cobros se reversan) y se registra uno '
+                    .'nuevo con estos datos, que se vuelve a aplicar a lo que el cliente debe.';
+            })
+            ->modalSubmitActionLabel('Guardar la corrección')
+            ->fillForm(function (array $arguments) {
+                $abono = $this->abonoDe($arguments);
+
+                return [
+                    'amount' => $abono ? (float) $abono->amount : 0,
+                    'date' => $abono?->date?->toDateString() ?? now()->toDateString(),
+                    'payment_method' => $abono?->payment_method ?: 'cash',
+                    'reference' => $abono?->reference,
+                    'notes' => $abono?->notes,
+                ];
+            })
+            ->form($this->camposDelDinero())
+            ->action(function (array $arguments, array $data) {
+                $abono = $this->abonoDe($arguments);
+
+                if (! $abono) {
+                    Notification::make()->warning()->title('El abono ya no existe')->send();
+
+                    return;
+                }
+
+                try {
+                    $nuevo = app(CustomerAdvanceEditor::class)->replace($abono, $data);
+                    $this->generate();
+
+                    Notification::make()->success()
+                        ->title($nuevo->etiquetaDelTipo().' corregido')
+                        ->body('Quedó en $'.number_format((float) $nuevo->amount, 0, ',', '.')
+                            .'. Los saldos de las facturas y la caja se actualizaron.')
+                        ->send();
+                } catch (\Throwable $e) {
+                    Notification::make()->danger()
+                        ->title('No se pudo corregir')
+                        ->body($e->getMessage())
+                        ->persistent()
+                        ->send();
+                }
+            });
+    }
+
+    /** El abono que la fila del estado de cuenta está señalando. */
+    protected function abonoDe(array $arguments): ?CustomerAdvance
+    {
+        $id = (int) ($arguments['advance'] ?? 0);
+
+        return $id
+            ? CustomerAdvance::query()->where('company_id', auth()->user()?->company_id)->find($id)
+            : null;
     }
 
     /**
