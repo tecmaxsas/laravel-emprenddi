@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use App\Services\Banking\BankStatementImporter;
 use App\Services\Banking\BankStatementMatcher;
+use App\Services\Banking\BankStatementPosting;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -76,6 +77,7 @@ class ConciliacionBancariaTest extends TestCase
             DB::table('bank_statement_lines')->where('company_id', $this->empresa->id)->delete();
             DB::table('bank_statements')->where('company_id', $this->empresa->id)->delete();
             DB::table('bank_statement_formats')->where('company_id', $this->empresa->id)->delete();
+            DB::table('bank_concept_rules')->where('company_id', $this->empresa->id)->delete();
 
             $asientos = DB::table('journal_entries')->where('company_id', $this->empresa->id)->pluck('id');
             DB::table('journal_entry_lines')->whereIn('journal_entry_id', $asientos)->delete();
@@ -306,7 +308,160 @@ class ConciliacionBancariaTest extends TestCase
         $this->assertEqualsWithDelta(-80000, $cuadre['libros_sin_banco']['valor'], 0.01);
     }
 
+    // ------------------------------------- contabilizar desde el extracto
+
+    /**
+     * Una comisión que está en el banco y no en los libros se contabiliza
+     * desde la misma pantalla, y nace conciliada.
+     */
+    public function test_contabiliza_un_movimiento_que_no_estaba_en_libros(): void
+    {
+        $gasto = $this->cuenta('530505', 'Comisiones bancarias', 'gasto', 'debit');
+
+        $extracto = $this->extractoCon([
+            ['31/01/2026', 'COMISION MANEJO CUENTA', 'REF-C', '-12.000,00', ''],
+        ]);
+
+        $linea = $extracto->lines()->first();
+
+        $asiento = app(BankStatementPosting::class)->contabilizar($linea, $gasto->id);
+
+        $this->assertSame('posted', $asiento->status);
+        $this->assertSame('2026-01-31', $asiento->date->toDateString(),
+            'La fecha es la del banco, no la de hoy: si no, descuadra los dos meses.');
+
+        // Salió plata: el banco al haber, el gasto al debe.
+        $delBanco = $asiento->lines->firstWhere('account_id', $this->banco->id);
+        $delGasto = $asiento->lines->firstWhere('account_id', $gasto->id);
+
+        $this->assertEqualsWithDelta(12000, (float) $delBanco->credit, 0.01);
+        $this->assertEqualsWithDelta(12000, (float) $delGasto->debit, 0.01);
+
+        // Y queda conciliada sola: el asiento ES esa línea del extracto.
+        $this->assertTrue($linea->fresh()->estaConciliada());
+        $this->assertTrue((bool) $delBanco->fresh()->bank_reconciled);
+    }
+
+    /** Si entra plata, los lados se invierten. */
+    public function test_un_ingreso_pone_el_banco_al_debe(): void
+    {
+        $ingreso = $this->cuenta('421005', 'Intereses ganados', 'ingreso', 'credit');
+
+        $extracto = $this->extractoCon([
+            ['31/01/2026', 'ABONO INTERESES', 'REF-I', '8.500,00', ''],
+        ]);
+
+        $asiento = app(BankStatementPosting::class)
+            ->contabilizar($extracto->lines()->first(), $ingreso->id);
+
+        $this->assertEqualsWithDelta(8500, (float) $asiento->lines->firstWhere('account_id', $this->banco->id)->debit, 0.01);
+        $this->assertEqualsWithDelta(8500, (float) $asiento->lines->firstWhere('account_id', $ingreso->id)->credit, 0.01);
+    }
+
+    /**
+     * Lo aprendido se aplica el mes siguiente.
+     *
+     * Es lo que convierte la conciliación en algo que se termina: las
+     * comisiones y el 4x1000 se repiten idénticos todos los meses.
+     */
+    public function test_recuerda_el_concepto_y_lo_aplica_al_mes_siguiente(): void
+    {
+        $gasto = $this->cuenta('530505', 'Comisiones bancarias', 'gasto', 'debit');
+
+        // Enero: se clasifica a mano.
+        $enero = $this->extractoCon([['31/01/2026', 'COMISION MANEJO CUENTA', 'R1', '-12.000,00', '']]);
+        app(BankStatementPosting::class)->contabilizar($enero->lines()->first(), $gasto->id);
+
+        // Febrero: la misma comisión, sin tocar nada.
+        $febrero = $this->extractoCon([['28/02/2026', 'COMISION MANEJO CUENTA', 'R2', '-12.000,00', '']]);
+
+        $r = app(BankStatementPosting::class)->contabilizarLoConocido($febrero);
+
+        $this->assertSame(1, $r['contabilizadas'], 'La regla aprendida en enero clasifica febrero sola.');
+        $this->assertSame([], $r['errores']);
+        $this->assertTrue($febrero->lines()->first()->fresh()->estaConciliada());
+    }
+
+    /** Las tildes y las mayúsculas no rompen la regla aprendida. */
+    public function test_la_regla_no_depende_de_tildes_ni_mayusculas(): void
+    {
+        $gasto = $this->cuenta('530505', 'Comisiones', 'gasto', 'debit');
+
+        $enero = $this->extractoCon([['31/01/2026', 'COMISIÓN MANEJO', 'R1', '-10.000,00', '']]);
+        app(BankStatementPosting::class)->contabilizar($enero->lines()->first(), $gasto->id);
+
+        // El banco la escribe distinto el mes siguiente.
+        $febrero = $this->extractoCon([['28/02/2026', 'comision manejo', 'R2', '-10.000,00', '']]);
+
+        $this->assertSame(1, app(BankStatementPosting::class)->contabilizarLoConocido($febrero)['contabilizadas']);
+    }
+
+    /** Sin regla aprendida no inventa nada. */
+    public function test_sin_regla_no_contabiliza_a_ciegas(): void
+    {
+        $extracto = $this->extractoCon([['31/01/2026', 'CARGO DESCONOCIDO', 'R9', '-5.000,00', '']]);
+
+        $r = app(BankStatementPosting::class)->contabilizarLoConocido($extracto);
+
+        $this->assertSame(0, $r['contabilizadas']);
+        $this->assertSame(1, $r['sin_regla']);
+    }
+
+    /** La contrapartida no puede ser la misma cuenta del banco. */
+    public function test_la_contrapartida_no_puede_ser_el_mismo_banco(): void
+    {
+        $extracto = $this->extractoCon([['31/01/2026', 'COMISION', 'R1', '-1.000,00', '']]);
+
+        $this->expectExceptionMessageMatches('/misma cuenta del banco/i');
+        app(BankStatementPosting::class)->contabilizar($extracto->lines()->first(), $this->banco->id);
+    }
+
+    /** Deshacer borra el asiento y devuelve la línea a pendiente. */
+    public function test_deshacer_borra_el_asiento_y_libera_la_linea(): void
+    {
+        $gasto = $this->cuenta('530505', 'Comisiones', 'gasto', 'debit');
+
+        $extracto = $this->extractoCon([['31/01/2026', 'COMISION', 'R1', '-7.000,00', '']]);
+        $linea = $extracto->lines()->first();
+
+        $asiento = app(BankStatementPosting::class)->contabilizar($linea, $gasto->id);
+
+        app(BankStatementPosting::class)->deshacer($linea->fresh());
+
+        $this->assertNull(JournalEntry::find($asiento->id), 'El asiento nacido aquí se borra entero.');
+        $this->assertSame(BankStatementLine::STATUS_PENDIENTE, $linea->fresh()->status);
+        $this->assertNull($linea->fresh()->journal_entry_id);
+    }
+
+    /** Una línea no genera dos asientos. */
+    public function test_una_linea_no_genera_dos_asientos(): void
+    {
+        $gasto = $this->cuenta('530505', 'Comisiones', 'gasto', 'debit');
+
+        $extracto = $this->extractoCon([['31/01/2026', 'COMISION', 'R1', '-3.000,00', '']]);
+        $linea = $extracto->lines()->first();
+
+        app(BankStatementPosting::class)->contabilizar($linea, $gasto->id);
+
+        $this->expectExceptionMessageMatches('/ya está conciliada|ya generó/i');
+        app(BankStatementPosting::class)->contabilizar($linea->fresh(), $gasto->id);
+    }
+
     // --------------------------------------------------------- auxiliares
+
+    private function cuenta(string $codigo, string $nombre, string $tipo, string $naturaleza): Account
+    {
+        return Account::create([
+            'company_id' => $this->empresa->id,
+            'code' => $codigo,
+            'name' => $nombre,
+            'type' => $tipo,
+            'nature' => $naturaleza,
+            'level' => 5,
+            'accepts_movements' => true,
+            'active' => true,
+        ]);
+    }
 
     /** @param  list<array<int, string>>  $filas */
     private function csv(array $filas): string

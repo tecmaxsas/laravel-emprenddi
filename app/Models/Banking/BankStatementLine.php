@@ -37,7 +37,8 @@ class BankStatementLine extends Model
         'company_id', 'bank_statement_id',
         'date', 'description', 'reference', 'amount', 'balance',
         'status', 'ignore_reason',
-        'journal_entry_line_id', 'match_type', 'matched_at', 'matched_by_user_id',
+        'journal_entry_line_id', 'journal_entry_id',
+        'match_type', 'matched_at', 'matched_by_user_id',
         'raw',
     ];
 
@@ -60,6 +61,12 @@ class BankStatementLine extends Model
     public function journalLine(): BelongsTo
     {
         return $this->belongsTo(JournalEntryLine::class, 'journal_entry_line_id');
+    }
+
+    /** El asiento que nació de esta línea, cuando se contabilizó desde aquí. */
+    public function journalEntry(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\JournalEntry::class, 'journal_entry_id');
     }
 
     public function matchedBy(): BelongsTo
