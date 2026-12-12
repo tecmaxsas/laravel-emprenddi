@@ -442,6 +442,79 @@ class DianApiClient
         return is_string($xml) && $xml !== '' ? $xml : null;
     }
 
+    /**
+     * Registra un evento RADIAN sobre una factura que nos emitieron.
+     *
+     * RADIAN es el registro de las facturas electrónicas que circulan como
+     * título valor. Solo aplica a facturas a CRÉDITO: si la referenciada es
+     * de contado, la DIAN responde con la regla LGC62.
+     *
+     * OJO con la respuesta: `success: true` NO quiere decir que la DIAN lo
+     * aceptara, solo que el proveedor procesó la petición. Lo que decide es
+     * `IsValid` dentro de `ResponseDian`. Quien lea esto sin saberlo da por
+     * registrado un evento que la DIAN rechazó.
+     *
+     * @param  int  $eventId  Ver RadianEvents
+     * @param  int|null  $motivoDeRechazo  Solo para el rechazo; null en el resto
+     */
+    public function enviarEventoRadian(
+        string $cufe,
+        int $eventId,
+        ?int $motivoDeRechazo = null,
+        bool $notificarAlProveedor = false,
+    ): array {
+        return $this->request('post', '/api/ubl2.1/send-event-data', [
+            'event_id' => $eventId,
+            // Va explícito aunque sea null: el manual del proveedor avisa de
+            // que omitirlo da error de validación.
+            'type_rejection_id' => $motivoDeRechazo,
+            'sendmail' => $notificarAlProveedor,
+            'document_reference' => ['cufe' => $cufe],
+        ]);
+    }
+
+    /**
+     * Lo que la DIAN contestó sobre el evento, ya desenterrado del sobre.
+     *
+     * @return array{aceptado: bool, codigo: ?string, mensaje: ?string,
+     *               archivo: ?string, error: ?string}
+     */
+    public static function resultadoDelEvento(array $respuesta): array
+    {
+        $r = data_get($respuesta, 'ResponseDian.Envelope.Body.SendEventUpdateStatusResponse.SendEventUpdateStatusResult');
+
+        $error = data_get($r, 'ErrorMessage.string');
+
+        if (is_array($error)) {
+            $error = implode(' · ', array_filter($error, 'is_string'));
+        }
+
+        return [
+            // `IsValid` llega como la cadena "true"/"false", no como booleano.
+            'aceptado' => filter_var(data_get($r, 'IsValid'), FILTER_VALIDATE_BOOLEAN),
+            'codigo' => data_get($r, 'StatusCode'),
+            'mensaje' => data_get($r, 'StatusMessage') ?: data_get($r, 'StatusDescription'),
+            'archivo' => data_get($r, 'XmlFileName'),
+            'error' => is_string($error) && $error !== '' ? $error : null,
+        ];
+    }
+
+    /**
+     * El código de evento que la DIAN dice haber registrado.
+     *
+     * Sale del nombre del ApplicationResponse, que empieza por «ar» + el
+     * código: `ar033089020603400022FEVFEV568` es un 033. Es la única forma
+     * de comprobar que se registró el evento que se pidió y no otro.
+     */
+    public static function codigoRegistrado(?string $xmlFileName): ?string
+    {
+        if (! $xmlFileName || ! preg_match('/^ar(\d{3})/i', $xmlFileName, $m)) {
+            return null;
+        }
+
+        return $m[1];
+    }
+
     /** @return array<string, string> */
     protected function cuerpoDeExtraccion(string $urlDian, string $desde, string $hasta, string $tipo): array
     {

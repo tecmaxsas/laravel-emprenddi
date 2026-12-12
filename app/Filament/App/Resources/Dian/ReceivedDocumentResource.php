@@ -9,6 +9,8 @@ use App\Models\Account;
 use App\Models\Dian\CompanyConfig;
 use App\Models\Dian\ReceivedDocument;
 use App\Models\Product;
+use App\Services\Dian\RadianEvents;
+use App\Services\Dian\RadianEventSender;
 use App\Services\Dian\ReceivedDocumentCausation;
 use App\Services\Dian\ReceivedDocumentImporter;
 use Filament\Forms;
@@ -147,6 +149,7 @@ class ReceivedDocumentResource extends Resource
                 static::verDetalleAction(),
                 static::causarAction(),
                 static::emparejarAction(),
+                static::radianAction(),
                 static::ignorarAction(),
             ]);
     }
@@ -394,6 +397,115 @@ class ReceivedDocumentResource extends Resource
                     ->body($pendiente ?: 'La factura de compra ya se puede contabilizar.')
                     ->{$pendiente ? 'warning' : 'success'}()
                     ->send();
+            });
+    }
+
+    /**
+     * Registrar un evento RADIAN sobre la factura.
+     *
+     * RADIAN es el registro de las facturas que circulan como título valor,
+     * y solo aplica a las de CRÉDITO. Dos de estos eventos tienen
+     * consecuencias que no se deshacen, así que la pantalla dice qué hace
+     * cada uno ANTES de pulsarlo —no después, en una confirmación genérica—:
+     *
+     *   - la aceptación expresa convierte la factura en título valor
+     *     negociable: el proveedor puede venderla o endosarla;
+     *   - el rechazo es irreversible.
+     *
+     * El código DIAN va en la etiqueta a propósito. El `event_id` que
+     * entiende el proveedor y el código con el que la DIAN conoce el evento
+     * son dos numeraciones distintas, y la documentación del proveedor se
+     * contradice sobre cómo se corresponden; enseñar el código deja que
+     * quien opera compare con lo que ve en el portal de la DIAN.
+     */
+    protected static function radianAction(): Tables\Actions\Action
+    {
+        return Tables\Actions\Action::make('radian')
+            ->label('Evento RADIAN')
+            ->icon('heroicon-o-shield-check')
+            ->color('info')
+            ->visible(fn () => (bool) auth()->user()?->can('purchases.post'))
+            ->modalHeading(fn (ReceivedDocument $r) => 'Evento RADIAN — '.$r->etiqueta())
+            ->modalDescription(new HtmlString(
+                'Los eventos RADIAN solo aplican a facturas <strong>a crédito</strong>. '
+                .'Si la factura es de contado, la DIAN los rechaza con la regla LGC62.'
+            ))
+            ->modalWidth('2xl')
+            ->form(fn (ReceivedDocument $r) => [
+                Forms\Components\Placeholder::make('ya')
+                    ->label('Ya registrados ante la DIAN')
+                    ->content(function () use ($r) {
+                        $registrados = app(RadianEventSender::class)->registrados($r);
+
+                        return $registrados === []
+                            ? 'Ninguno todavía.'
+                            : implode(' · ', $registrados);
+                    }),
+
+                Forms\Components\Select::make('event_id')
+                    ->label('Evento a registrar')
+                    ->native(false)
+                    ->required()
+                    ->live()
+                    ->options(fn () => collect(RadianEvents::ENVIABLES)
+                        ->mapWithKeys(fn (int $id) => [$id => RadianEvents::etiqueta($id)])
+                        ->all())
+                    // Lo que de verdad hace, debajo del selector: es la
+                    // diferencia entre pulsar a ciegas y decidir.
+                    ->helperText(fn (Forms\Get $get) => $get('event_id')
+                        ? (RadianEvents::EFECTOS[(int) $get('event_id')] ?? '')
+                        : 'Elige el evento para ver qué efecto tiene.'),
+
+                Forms\Components\Select::make('type_rejection_id')
+                    ->label('Motivo del rechazo')
+                    ->native(false)
+                    ->options(RadianEvents::MOTIVOS_DE_RECHAZO)
+                    ->required(fn (Forms\Get $get) => (int) $get('event_id') === RadianEvents::RECHAZO)
+                    ->visible(fn (Forms\Get $get) => (int) $get('event_id') === RadianEvents::RECHAZO)
+                    ->helperText('Es lo que la DIAN le informa al proveedor.'),
+
+                Forms\Components\Toggle::make('sendmail')
+                    ->label('Avisarle al proveedor por correo')
+                    ->default(false),
+            ])
+            ->modalSubmitActionLabel('Registrar ante la DIAN')
+            ->action(function (ReceivedDocument $r, array $data) {
+                try {
+                    $evento = app(RadianEventSender::class)->enviar(
+                        $r,
+                        (int) $data['event_id'],
+                        isset($data['type_rejection_id']) ? (int) $data['type_rejection_id'] : null,
+                        (bool) ($data['sendmail'] ?? false),
+                    );
+                } catch (\Throwable $e) {
+                    Notification::make()->danger()
+                        ->title('No se registró el evento')->body($e->getMessage())->persistent()->send();
+
+                    return;
+                }
+
+                if ($evento->registroOtroEvento()) {
+                    Notification::make()->danger()->persistent()
+                        ->title('⚠️ La DIAN registró un evento distinto')
+                        ->body(sprintf(
+                            'Se pidió el %s y la DIAN confirmó el %s. No registres más eventos sobre '
+                            .'esta factura y avisa a soporte: la correspondencia entre los eventos del '
+                            .'proveedor y los códigos de la DIAN no es la que el sistema asume.',
+                            $evento->dian_code,
+                            $evento->dian_code_confirmado,
+                        ))
+                        ->send();
+
+                    return;
+                }
+
+                $evento->fueAceptado()
+                    ? Notification::make()->success()
+                        ->title('Evento '.$evento->dian_code.' registrado')
+                        ->body('CUDE: '.$evento->cude)->persistent()->send()
+                    : Notification::make()->danger()
+                        ->title('La DIAN rechazó el evento')
+                        ->body($evento->message ?: 'Sin detalle.')->persistent()->send();
             });
     }
 
