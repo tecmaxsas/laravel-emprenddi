@@ -8,10 +8,15 @@ use App\Models\Banking\BankStatementLine;
 use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
+use App\Filament\App\Resources\Banking\BankStatementResource\Pages\ConciliarExtracto;
+use App\Filament\App\Resources\Banking\BankStatementResource\Pages\ListBankStatements;
 use App\Services\Banking\BankStatementImporter;
 use App\Services\Banking\BankStatementMatcher;
 use App\Services\Banking\BankStatementPosting;
+use App\Support\CurrentCompany;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -447,7 +452,90 @@ class ConciliacionBancariaTest extends TestCase
         app(BankStatementPosting::class)->contabilizar($linea->fresh(), $gasto->id);
     }
 
+    // ------------------------------------------------------ las pantallas
+
+    /**
+     * Las dos pantallas abren.
+     *
+     * Un esquema de formulario de Filament mal escrito no falla al
+     * desplegar: falla cuando el usuario abre la página.
+     */
+    public function test_las_pantallas_de_conciliacion_abren(): void
+    {
+        $gasto = $this->cuenta('530505', 'Comisiones', 'gasto', 'debit');
+        $this->movimientoEnLibros('2026-01-05', debe: 500000, descripcion: 'Consignación cliente');
+
+        $extracto = $this->extractoCon([
+            ['05/01/2026', 'CONSIGNACION', 'REF-1', '500.000,00', ''],
+            ['31/01/2026', 'COMISION MANEJO', 'REF-C', '-12.000,00', ''],
+        ], saldoFinal: 488000);
+
+        $this->actingAs($this->contador());
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        app(CurrentCompany::class)->set($this->empresa);
+
+        Livewire::test(ListBankStatements::class)->assertOk();
+
+        Livewire::test(ConciliarExtracto::class, ['record' => $extracto->id])
+            ->assertOk()
+            ->assertSee('COMISION MANEJO');
+
+        unset($gasto);
+    }
+
+    /** Y el botón de conciliar automático cruza desde la pantalla. */
+    public function test_el_boton_de_conciliar_automatico_funciona(): void
+    {
+        $this->movimientoEnLibros('2026-01-05', debe: 500000, descripcion: 'Consignación');
+
+        $extracto = $this->extractoCon([['05/01/2026', 'CONSIGNACION', 'REF-1', '500.000,00', '']]);
+
+        $this->actingAs($this->contador());
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        app(CurrentCompany::class)->set($this->empresa);
+
+        Livewire::test(ConciliarExtracto::class, ['record' => $extracto->id])
+            ->callAction('autoConciliar');
+
+        $this->assertTrue($extracto->lines()->first()->fresh()->estaConciliada());
+    }
+
     // --------------------------------------------------------- auxiliares
+
+    /**
+     * Un usuario con permiso de contabilidad.
+     *
+     * La pantalla exige `reports.general_ledger` y el módulo de contabilidad
+     * encendido; sin las dos cosas no se puede ni abrir.
+     */
+    private function contador(): \App\Models\User
+    {
+        $modulos = $this->empresa->active_modules ?? [];
+        $this->empresa->update([
+            'active_modules' => array_values(array_unique([...$modulos, 'accounting'])),
+        ]);
+
+        $usuario = \App\Models\User::create([
+            'company_id' => $this->empresa->id,
+            'name' => 'ZZ Contador',
+            'email' => 'zzcontador'.random_int(10000, 99999).'@zz.test',
+            'password' => bcrypt('zz'),
+            'active' => true,
+        ]);
+
+        \App\Support\CompanyRoles::provision($this->empresa);
+        \App\Support\CompanyRoles::assign($usuario, 'admin');
+
+        $this->limpiar[] = function () use ($usuario) {
+            $roles = \Spatie\Permission\Models\Role::query()->where('company_id', $this->empresa->id)->pluck('id');
+            DB::table('model_has_roles')->whereIn('role_id', $roles)->delete();
+            DB::table('role_has_permissions')->whereIn('role_id', $roles)->delete();
+            DB::table('roles')->whereIn('id', $roles)->delete();
+            DB::table('users')->where('id', $usuario->id)->delete();
+        };
+
+        return $usuario->fresh();
+    }
 
     private function cuenta(string $codigo, string $nombre, string $tipo, string $naturaleza): Account
     {
