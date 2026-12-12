@@ -53,6 +53,36 @@ class PurchaseInvoiceEngine
             throw new RuntimeException('La factura no tiene líneas.');
         }
 
+        /**
+         * Ningún renglón puede ir sin producto NI cuenta.
+         *
+         * Más abajo, `createPurchaseJournalEntry` cae a la cuenta de gasto
+         * por defecto (6135) cuando un renglón no tiene ni lo uno ni lo
+         * otro. Eso contabiliza SIN avisar: la factura queda contabilizada,
+         * todo parece bien, y la mercancía que debía entrar al inventario se
+         * fue a un gasto genérico. No se descubre hasta que el kardex o el
+         * balance no cuadran, meses después.
+         *
+         * Pasa sobre todo con las compras causadas desde la DIAN: la factura
+         * del proveedor trae SUS códigos y, hasta que alguien los empareja
+         * con el catálogo, sus renglones no tienen a dónde ir. Causar en
+         * borrador sirve justo para eso —se ve lo que falta— pero entonces
+         * contabilizar tiene que estar cerrado.
+         */
+        $sinDestino = $invoice->lines
+            ->filter(fn ($linea) => ! $linea->product_id && ! $linea->account_id);
+
+        if ($sinDestino->isNotEmpty()) {
+            throw new RuntimeException(sprintf(
+                'Hay %d renglón(es) sin producto ni cuenta contable: %s. '
+                .'Asígnale a cada uno el producto que es, o la cuenta de gasto contra la que va. '
+                .'Sin eso se contabilizarían contra la cuenta de gasto por defecto sin que nadie se entere.',
+                $sinDestino->count(),
+                $sinDestino->take(3)->pluck('description')->implode(' · ')
+                    .($sinDestino->count() > 3 ? ' …' : ''),
+            ));
+        }
+
         return DB::transaction(function () use ($invoice) {
             $this->recalculateTotals($invoice);
 

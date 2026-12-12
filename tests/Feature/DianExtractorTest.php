@@ -3,10 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\Company;
+use App\Jobs\ExtraerDocumentosDian;
 use App\Models\Dian\CompanyConfig;
 use App\Models\Dian\ReceivedDocument;
+use App\Models\Location;
+use App\Models\Product;
+use App\Models\PurchaseInvoice;
+use App\Models\ThirdParty;
 use App\Services\Dian\DianApiClient;
+use App\Services\Dian\ReceivedDocumentCausation;
 use App\Services\Dian\ReceivedDocumentImporter;
+use App\Services\Purchases\PurchaseInvoiceEngine;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -53,8 +60,19 @@ class DianExtractorTest extends TestCase
             'active' => true,
         ]);
 
+        Location::create([
+            'company_id' => $this->empresa->id,
+            'name' => 'Sede ZZ extractor',
+            'code' => 'ZZE'.random_int(100, 999),
+            'is_main' => true,
+            'active' => true,
+        ]);
+
         $this->limpiar[] = function () {
+            DB::table('dian_supplier_product_map')->where('company_id', $this->empresa->id)->delete();
             DB::table('dian_received_documents')->where('company_id', $this->empresa->id)->delete();
+            DB::table('third_parties')->where('company_id', $this->empresa->id)->delete();
+            DB::table('locations')->where('company_id', $this->empresa->id)->delete();
             DB::table('companies')->where('id', $this->empresa->id)->delete();
         };
     }
@@ -242,7 +260,262 @@ class DianExtractorTest extends TestCase
         $this->assertSame(0, $resumen['guardados']);
     }
 
+    // ------------------------------------------------------- la causación
+
+    /** Causar deja una factura de compra EN BORRADOR con sus renglones. */
+    public function test_causar_deja_una_factura_en_borrador(): void
+    {
+        $doc = $this->documentoImportado();
+
+        $r = app(ReceivedDocumentCausation::class)->causar($doc);
+        $factura = $r['factura'];
+        $this->olvidarFactura($factura);
+
+        $this->assertSame(PurchaseInvoice::STATUS_DRAFT, $factura->status,
+            'Causar nunca contabiliza: eso es una decisión del usuario.');
+        $this->assertSame('FEBC24', $factura->supplier_invoice_number);
+        $this->assertSame($doc->cufe, $factura->cufe);
+        $this->assertCount(1, $factura->lines);
+
+        $this->assertSame(ReceivedDocument::STATUS_CAUSADA, $doc->fresh()->status);
+        $this->assertSame($factura->id, $doc->fresh()->purchase_invoice_id);
+    }
+
+    /** El proveedor se crea si no existía, con lo poco que trae la factura. */
+    public function test_crea_el_proveedor_si_no_existia(): void
+    {
+        $doc = $this->documentoImportado();
+
+        $r = app(ReceivedDocumentCausation::class)->causar($doc);
+        $this->olvidarFactura($r['factura']);
+
+        $proveedor = ThirdParty::withoutGlobalScopes()
+            ->where('company_id', $this->empresa->id)
+            ->where('document_number', '901846280')
+            ->first();
+
+        $this->assertNotNull($proveedor);
+        $this->assertTrue((bool) $proveedor->is_supplier);
+        $this->assertSame('DIGITAL BÚHO SAS', $proveedor->name);
+    }
+
+    /** Sin emparejar, el renglón queda marcado y la factura no se puede contabilizar. */
+    public function test_un_renglon_sin_emparejar_bloquea_la_contabilizacion(): void
+    {
+        $doc = $this->documentoImportado();
+
+        $r = app(ReceivedDocumentCausation::class)->causar($doc);
+        $factura = $r['factura'];
+        $this->olvidarFactura($factura);
+
+        $this->assertSame(1, $r['sin_resolver']);
+
+        $linea = $factura->lines->first();
+        $this->assertNull($linea->product_id);
+        $this->assertNull($linea->account_id,
+            'Sin producto ni cuenta: así se reconoce un renglón pendiente.');
+
+        $this->assertNotNull(
+            app(ReceivedDocumentCausation::class)->porQueNoSePuedeContabilizar($factura),
+        );
+
+        // Y el motor de compras lo impide de verdad, no solo la pantalla.
+        $this->expectExceptionMessageMatches('/sin producto ni cuenta/i');
+        app(PurchaseInvoiceEngine::class)->post($factura->fresh('lines'));
+    }
+
+    /**
+     * Emparejar resuelve el renglón de la factura que YA se causó.
+     *
+     * Si solo valiera para la próxima factura, habría que emparejar y
+     * además corregir a mano la que se está mirando.
+     */
+    public function test_emparejar_resuelve_la_factura_ya_causada(): void
+    {
+        $doc = $this->documentoImportado();
+        $r = app(ReceivedDocumentCausation::class)->causar($doc);
+        $factura = $r['factura'];
+        $this->olvidarFactura($factura);
+
+        $producto = $this->producto();
+
+        app(ReceivedDocumentCausation::class)
+            ->emparejar($doc->fresh(), 'CFC-A', $producto->id, null, 'Certificado digital');
+
+        $this->assertSame($producto->id, (int) $factura->fresh('lines')->lines->first()->product_id);
+        $this->assertNull(
+            app(ReceivedDocumentCausation::class)->porQueNoSePuedeContabilizar($factura->fresh('lines')),
+            'Resuelto el renglón, ya no hay nada que impida contabilizar.',
+        );
+    }
+
+    /** Y lo aprendido se aplica solo en la siguiente factura del mismo proveedor. */
+    public function test_lo_emparejado_se_aplica_a_la_siguiente_factura(): void
+    {
+        $doc = $this->documentoImportado();
+        $primera = app(ReceivedDocumentCausation::class)->causar($doc);
+        $this->olvidarFactura($primera['factura']);
+
+        $producto = $this->producto();
+        app(ReceivedDocumentCausation::class)
+            ->emparejar($doc->fresh(), 'CFC-A', $producto->id, null);
+
+        // Otra factura del mismo proveedor, con el mismo código.
+        $otra = $this->facturaDeEjemplo();
+        $otra['CUFE'] = str_repeat('c', 40);
+        $otra['Numero de Factura'] = 'FEBC99';
+        app(ReceivedDocumentImporter::class)->importar($this->empresa, [$otra]);
+
+        $segundoDoc = ReceivedDocument::withoutGlobalScopes()
+            ->where('company_id', $this->empresa->id)
+            ->where('cufe', str_repeat('c', 40))->firstOrFail();
+
+        $segunda = app(ReceivedDocumentCausation::class)->causar($segundoDoc);
+        $this->olvidarFactura($segunda['factura']);
+
+        $this->assertSame(0, $segunda['sin_resolver'],
+            'Emparejado una vez, la siguiente factura de ese proveedor se causa sola.');
+        $this->assertSame($producto->id, (int) $segunda['factura']->lines->first()->product_id);
+    }
+
+    /** Un documento no se causa dos veces. */
+    public function test_no_se_causa_dos_veces(): void
+    {
+        $doc = $this->documentoImportado();
+        $r = app(ReceivedDocumentCausation::class)->causar($doc);
+        $this->olvidarFactura($r['factura']);
+
+        $this->expectExceptionMessageMatches('/ya se causó/i');
+        app(ReceivedDocumentCausation::class)->causar($doc->fresh());
+    }
+
+    // --------------------------------------------------------- el job
+
+    /**
+     * El job hace el polling hasta el final.
+     *
+     * Es la trampa de este API: cada consulta AVANZA el proceso 5
+     * documentos, y sin polling el job del proveedor se queda quieto. Si
+     * esto lo hiciera el navegador, cerrar la pestaña dejaría la extracción
+     * a medias sin que nadie se enterara.
+     */
+    public function test_el_job_insiste_hasta_que_la_extraccion_termina(): void
+    {
+        $this->configDeLaEmpresa();
+
+        $llamadas = 0;
+
+        Http::fake([
+            '*/api/extractor/company' => Http::response(['success' => true, 'jobId' => 'job-1'], 202),
+            '*/api/extractor/company/jobs/*' => function () use (&$llamadas) {
+                $llamadas++;
+
+                // Las dos primeras dicen «en proceso»; la tercera entrega.
+                return $llamadas < 3
+                    ? Http::response(['success' => true, 'status' => 'running', 'total' => 9, 'processed' => $llamadas * 5], 200)
+                    : Http::response(['success' => true, 'status' => 'done', 'data' => [$this->facturaDeEjemplo()]], 200);
+            },
+        ]);
+
+        (new ExtraerDocumentosDian(
+            $this->empresa->id, 'https://catalogo.dian.gov.co/User/AuthToken?x', '2026-01-01', '2026-01-31'
+        ))->handle(app(ReceivedDocumentImporter::class));
+
+        $this->assertSame(3, $llamadas, 'Tiene que seguir preguntando hasta que el proveedor diga «done».');
+        $this->assertSame(1, ReceivedDocument::withoutGlobalScopes()
+            ->where('company_id', $this->empresa->id)->count());
+
+        $avance = ExtraerDocumentosDian::avance($this->empresa->id);
+        $this->assertSame('done', $avance['estado']);
+    }
+
+    /** Si el proveedor reporta error, se publica y no se inventa nada. */
+    public function test_el_job_publica_el_error_del_proveedor(): void
+    {
+        $this->configDeLaEmpresa();
+
+        Http::fake([
+            '*/api/extractor/company' => Http::response(['success' => true, 'jobId' => 'job-2'], 202),
+            '*/api/extractor/company/jobs/*' => Http::response([
+                'success' => true, 'status' => 'error', 'message' => 'El token de la DIAN caducó.',
+            ], 200),
+        ]);
+
+        (new ExtraerDocumentosDian(
+            $this->empresa->id, 'https://x', '2026-01-01', '2026-01-31'
+        ))->handle(app(ReceivedDocumentImporter::class));
+
+        $avance = ExtraerDocumentosDian::avance($this->empresa->id);
+
+        $this->assertSame('error', $avance['estado']);
+        $this->assertStringContainsString('caducó', $avance['mensaje']);
+        $this->assertSame(0, ReceivedDocument::withoutGlobalScopes()
+            ->where('company_id', $this->empresa->id)->count());
+    }
+
+    /** Sin facturación electrónica configurada, no se intenta nada. */
+    public function test_sin_configuracion_dian_el_job_no_llama_a_nadie(): void
+    {
+        Http::fake();
+
+        (new ExtraerDocumentosDian(
+            $this->empresa->id, 'https://x', '2026-01-01', '2026-01-31'
+        ))->handle(app(ReceivedDocumentImporter::class));
+
+        Http::assertNothingSent();
+        $this->assertSame('error', ExtraerDocumentosDian::avance($this->empresa->id)['estado']);
+    }
+
     // --------------------------------------------------------- auxiliares
+
+    private function configDeLaEmpresa(): CompanyConfig
+    {
+        $config = CompanyConfig::create([
+            'company_id' => $this->empresa->id,
+            'api_url' => 'https://apidian.pruebas.local',
+            'api_token' => 'tok-empresa',
+            'company_registered' => true,
+            'environment' => CompanyConfig::ENV_PRODUCTION,
+        ]);
+
+        $this->limpiar[] = fn () => DB::table('dian_company_configs')->where('id', $config->id)->delete();
+
+        return $config;
+    }
+
+    private function documentoImportado(): ReceivedDocument
+    {
+        app(ReceivedDocumentImporter::class)->importar($this->empresa, [$this->facturaDeEjemplo()]);
+
+        return ReceivedDocument::withoutGlobalScopes()
+            ->where('company_id', $this->empresa->id)->firstOrFail();
+    }
+
+    private function producto(): Product
+    {
+        $producto = Product::withoutGlobalScopes()->create([
+            'company_id' => $this->empresa->id,
+            'code' => 'ZZCFC'.random_int(1000, 9999),
+            'name' => 'Certificado ZZ',
+            'type' => 'service',
+            'unit_of_measure' => 'service',
+            'track_inventory' => false,
+            'is_purchasable' => true,
+            'active' => true,
+        ]);
+
+        $this->limpiar[] = fn () => DB::table('products')->where('id', $producto->id)->delete();
+
+        return $producto;
+    }
+
+    private function olvidarFactura(PurchaseInvoice $factura): void
+    {
+        $this->limpiar[] = function () use ($factura) {
+            DB::table('purchase_invoice_lines')->where('purchase_invoice_id', $factura->id)->delete();
+            DB::table('purchase_invoices')->where('id', $factura->id)->delete();
+        };
+    }
 
     private function cliente(): DianApiClient
     {
