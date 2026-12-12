@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Dian\Resolution;
 use App\Filament\App\Pages\Parking\ParkingTerminal;
 use App\Models\Account;
 use App\Models\CashRegisterSession;
@@ -372,7 +373,7 @@ class ObservacionesEnLaFacturaTest extends TestCase
         $resolucion = DB::table('dian_resolutions')->insertGetId([
             'company_id' => $this->empresa->id,
             'document_type_id' => 1,
-            'document_type_name' => 'Factura de venta',
+            'document_type_name' => Resolution::DOCUMENT_TYPES[1],
             'kind' => 'pos',
             'prefix' => 'ZZO',
             'resolution_number' => 'ZZ-OBS',

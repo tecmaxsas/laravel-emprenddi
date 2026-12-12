@@ -2,6 +2,7 @@
 
 namespace Tests\Concerns;
 
+use App\Models\Dian\Resolution;
 use App\Models\Account;
 use App\Models\Billiards\BilliardHall;
 use App\Models\Billiards\BilliardRate;
@@ -227,7 +228,7 @@ trait MontaUnSalonDeBillar
         $resolucion = DB::table('dian_resolutions')->insertGetId([
             'company_id' => $this->empresa->id,
             'document_type_id' => 1,
-            'document_type_name' => 'Factura de venta',
+            'document_type_name' => Resolution::DOCUMENT_TYPES[1],
             'kind' => 'pos',
             'prefix' => 'ZZB',
             'resolution_number' => 'ZZ-BILLAR',

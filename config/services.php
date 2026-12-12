@@ -44,6 +44,21 @@ return [
     'dian' => [
         // URL del API UBL 2.1 (apidian.emprenddi.com de Tecmax).
         'api_url' => env('DIAN_API_URL', 'https://apidian.emprenddi.com'),
+
+        /**
+         * Llave de administración de apidian (header X-Admin-Token).
+         *
+         * El registro de una empresa es la única ruta del API que no lleva
+         * token propio —el token per-empresa nace justo de esa llamada—, así
+         * que apidian la protege con una llave de administración de la
+         * instancia. Sin ella responde 403.
+         *
+         * Es de la INSTALACIÓN, no de cada empresa: no se guarda en
+         * dian_company_configs ni se muestra en la pantalla de configuración,
+         * porque el administrador de un cliente no tiene por qué ver la llave
+         * maestra con la que se da de alta a todos los demás.
+         */
+        'admin_token' => env('DIAN_ADMIN_TOKEN'),
     ],
 
 ];

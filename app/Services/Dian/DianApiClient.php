@@ -30,21 +30,59 @@ class DianApiClient
      * Tab 1 — Datos de la empresa.
      * Registra/actualiza la empresa contra el API. La URL incluye NIT y DV en path.
      *
-     * IMPORTANTE: este endpoint NO requiere auth. El API retorna el token
-     * per-company en la respuesta y se persiste para usarlo en todos los demás
-     * endpoints (Software, Certificado, Resoluciones, Pruebas).
+     * No lleva token propio: el token per-empresa NACE de esta llamada y se
+     * persiste para todos los demás endpoints (Software, Certificado,
+     * Resoluciones, Pruebas). Por eso mismo apidian protege esta ruta con una
+     * llave de ADMINISTRACIÓN de la instancia, en el header `X-Admin-Token`:
+     * si no, cualquiera podría dar de alta empresas en el API.
+     *
+     * Antes la ruta era abierta y aquí no se mandaba nada. El proveedor la
+     * cerró y el registro empezó a responder 403 con un mensaje que hablaba
+     * de un header que este código nunca había enviado.
      *
      * @param  string  $document  NIT sin DV ni separadores
      * @param  string|int  $dv  Dígito de verificación
      */
     public function registerCompany(string $document, string|int $dv, array $payload): array
     {
+        if (! $this->adminToken()) {
+            // Se corta antes de llamar: el 403 del proveedor habla de un
+            // header, no de lo que al operador le falta hacer, y quien lee
+            // ese mensaje en pantalla se queda sin saber qué tocar.
+            return [
+                'ok' => false,
+                'status' => 0,
+                'data' => [],
+                'error' => 'Falta la llave de administración de apidian. Configura '
+                    .'DIAN_ADMIN_TOKEN en el .env del servidor (la entrega el proveedor '
+                    .'del API) y reinicia la aplicación. Sin ella, el API no deja '
+                    .'registrar empresas nuevas.',
+            ];
+        }
+
         return $this->request(
             'post',
             "/api/ubl2.1/config/{$document}/{$dv}",
             $payload,
             authenticated: false,
+            adminToken: true,
         );
+    }
+
+    /**
+     * La llave de administración de la instancia de apidian.
+     *
+     * Vive en el entorno y no en `dian_company_configs` a propósito: es de la
+     * instalación, no de cada empresa. Guardarla por empresa significaría
+     * copiarla en cada fila y enseñársela, en la pantalla de configuración, a
+     * un administrador que no tiene por qué ver la llave con la que se dan de
+     * alta todas las demás.
+     */
+    protected function adminToken(): ?string
+    {
+        $token = trim((string) config('services.dian.admin_token'));
+
+        return $token !== '' ? $token : null;
     }
 
     /**
@@ -287,7 +325,7 @@ class DianApiClient
         }
     }
 
-    protected function client(bool $authenticated = true): PendingRequest
+    protected function client(bool $authenticated = true, bool $adminToken = false): PendingRequest
     {
         $baseUrl = $this->config->api_url ?: config('services.dian.api_url');
 
@@ -300,14 +338,26 @@ class DianApiClient
             $client = $client->withToken($this->config->api_token);
         }
 
+        // Solo en el registro de empresa: es la única ruta que la pide, y
+        // mandarla en todas sería pasear la llave maestra por llamadas que no
+        // la necesitan.
+        if ($adminToken && $this->adminToken()) {
+            $client = $client->withHeaders(['X-Admin-Token' => $this->adminToken()]);
+        }
+
         return $client;
     }
 
-    protected function request(string $method, string $endpoint, array $payload, bool $authenticated = true): array
-    {
+    protected function request(
+        string $method,
+        string $endpoint,
+        array $payload,
+        bool $authenticated = true,
+        bool $adminToken = false,
+    ): array {
         try {
             /** @var Response $response */
-            $response = $this->client($authenticated)->{$method}($endpoint, $payload);
+            $response = $this->client($authenticated, $adminToken)->{$method}($endpoint, $payload);
 
             $data = $response->json() ?? [];
 

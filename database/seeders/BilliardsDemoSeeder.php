@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Dian\Resolution;
 use App\Models\Billiards\BilliardHall;
 use App\Models\Billiards\BilliardRate;
 use App\Models\Billiards\BilliardSession;
@@ -289,7 +290,7 @@ class BilliardsDemoSeeder extends Seeder
             $id = DB::table('dian_resolutions')->insertGetId([
                 'company_id' => $this->empresa->id,
                 'document_type_id' => 1,
-                'document_type_name' => 'Factura de venta',
+                'document_type_name' => Resolution::DOCUMENT_TYPES[1],
                 'kind' => 'pos',
                 'prefix' => 'BE',
                 'resolution_number' => '18764000000001',

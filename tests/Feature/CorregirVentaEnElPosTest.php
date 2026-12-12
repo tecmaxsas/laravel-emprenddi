@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Dian\Resolution;
 use App\Filament\App\Pages\PosTerminal;
 use App\Filament\App\Resources\SaleInvoiceResource\Pages\EditSaleInvoice;
 use App\Filament\App\Resources\SaleInvoiceResource\Pages\ViewSaleInvoice;
@@ -602,7 +603,7 @@ class CorregirVentaEnElPosTest extends TestCase
         $resolucionId = DB::table('dian_resolutions')->insertGetId([
             'company_id' => $this->empresa->id,
             'document_type_id' => 1,
-            'document_type_name' => 'Factura de venta',
+            'document_type_name' => Resolution::DOCUMENT_TYPES[1],
             'kind' => 'pos',
             'prefix' => 'ZZP',
             'resolution_number' => 'ZZ-PRUEBA',
