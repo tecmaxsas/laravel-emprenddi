@@ -325,6 +325,136 @@ class DianApiClient
         }
     }
 
+    /* ================================================================
+     *  Extractor de documentos recibidos (facturas de compra)
+     * ================================================================
+     *
+     * Trae de la DIAN lo que OTROS nos emitieron. Es la cara de compras de
+     * la facturación electrónica: todo lo demás de este cliente se ocupa de
+     * lo que la empresa emite.
+     *
+     * Autentica con el token de la empresa, el mismo de siempre: el
+     * extractor consulta a la DIAN con el certificado de esa empresa.
+     */
+
+    /**
+     * Extracción completa en una sola llamada.
+     *
+     * Cómoda pero lenta: el proveedor consulta la DIAN una vez por cada
+     * documento del rango, así que un mes entero puede tardar minutos. Por
+     * eso lleva su propio timeout y no el de 60 s del resto —con el normal,
+     * una extracción de verdad se corta siempre—.
+     *
+     * Para rangos grandes es mejor `iniciarExtraccion()` + `consultarJob()`:
+     * un proxy con límite de tiempo corta esta llamada aunque aquí
+     * esperemos.
+     *
+     * @param  string  $urlDian  El enlace User/AuthToken que emite el portal de la DIAN
+     * @param  string  $tipo  'Received' (nos facturaron) | 'Sent' (facturamos)
+     */
+    public function extraerDocumentos(
+        string $urlDian,
+        string $desde,
+        string $hasta,
+        string $tipo = 'Received',
+    ): array {
+        return $this->request(
+            'post',
+            '/api/extractor/company/stream',
+            $this->cuerpoDeExtraccion($urlDian, $desde, $hasta, $tipo),
+            timeout: 900,
+        );
+    }
+
+    /**
+     * Arranca la extracción en segundo plano y devuelve un jobId al
+     * instante.
+     *
+     * OJO con el 202: el proveedor responde «aceptado», no «hecho». Y un
+     * cuerpo inválido devuelve 502, no 422 —lo dice su propio manual— así
+     * que un error aquí casi siempre son las fechas mal formadas o un
+     * `tipo` que no existe, no una caída del servicio.
+     */
+    public function iniciarExtraccion(
+        string $urlDian,
+        string $desde,
+        string $hasta,
+        string $tipo = 'Received',
+    ): array {
+        return $this->request(
+            'post',
+            '/api/extractor/company',
+            $this->cuerpoDeExtraccion($urlDian, $desde, $hasta, $tipo),
+        );
+    }
+
+    /**
+     * Consulta el avance de una extracción.
+     *
+     * IMPORTANTE, y es lo más fácil de pasar por alto: según el manual del
+     * proveedor, **cada consulta hace avanzar el proceso** (procesa 5
+     * documentos por llamada). El job no progresa solo. Quien use esto
+     * tiene que seguir preguntando hasta `done`, o la extracción se queda
+     * parada para siempre y parece que el proveedor no responde.
+     *
+     * El job vive 2 horas; pasadas, responde 404.
+     */
+    public function consultarExtraccion(string $jobId): array
+    {
+        return $this->request('get', "/api/extractor/company/jobs/{$jobId}", []);
+    }
+
+    /**
+     * El XML de un documento recibido, por CUFE.
+     *
+     * `is_event: true` es lo que lo manda por el endpoint de eventos, que es
+     * el que sirve para los documentos que nos emitieron a nosotros.
+     *
+     * Devuelve el XML en base64 enterrado en la respuesta SOAP de la DIAN;
+     * `xmlDelDocumento()` lo saca.
+     */
+    public function xmlDocumentoRecibido(string $cufe): array
+    {
+        return $this->request('post', "/api/ubl2.1/xml/document/{$cufe}", ['is_event' => true]);
+    }
+
+    /**
+     * Saca el XML de la respuesta de la DIAN y lo decodifica.
+     *
+     * Viene en base64 a cinco niveles de profundidad dentro de un sobre
+     * SOAP. Se usa `data_get` y no acceso directo porque cualquier eslabón
+     * puede faltar cuando la DIAN rechaza la consulta, y ahí lo que
+     * corresponde es devolver null, no reventar.
+     */
+    public static function xmlDelDocumento(array $respuesta): ?string
+    {
+        $base64 = data_get(
+            $respuesta,
+            'ResponseDian.Envelope.Body.GetXmlByDocumentKeyResponse.GetXmlByDocumentKeyResult.XmlBytesBase64',
+        );
+
+        if (! is_string($base64) || $base64 === '') {
+            return null;
+        }
+
+        $xml = base64_decode($base64, true);
+
+        return is_string($xml) && $xml !== '' ? $xml : null;
+    }
+
+    /** @return array<string, string> */
+    protected function cuerpoDeExtraccion(string $urlDian, string $desde, string $hasta, string $tipo): array
+    {
+        return [
+            'url' => $urlDian,
+            // El proveedor solo entiende estos dos valores, y mandarle otro
+            // responde 502 con un mensaje que no lo dice.
+            'tipo' => $tipo === 'Sent' ? 'Sent' : 'Received',
+            'fechaDesde' => $desde,
+            'fechaHasta' => $hasta,
+        ];
+    }
+
     protected function client(bool $authenticated = true, bool $adminToken = false): PendingRequest
     {
         $baseUrl = $this->config->api_url ?: config('services.dian.api_url');
@@ -354,10 +484,20 @@ class DianApiClient
         array $payload,
         bool $authenticated = true,
         bool $adminToken = false,
+        ?int $timeout = null,
     ): array {
         try {
+            $cliente = $this->client($authenticated, $adminToken);
+
+            // La extracción de un mes entero tarda minutos: con el timeout
+            // normal de 60 s se corta siempre y parece que el proveedor no
+            // responde.
+            if ($timeout !== null) {
+                $cliente = $cliente->timeout($timeout);
+            }
+
             /** @var Response $response */
-            $response = $this->client($authenticated, $adminToken)->{$method}($endpoint, $payload);
+            $response = $cliente->{$method}($endpoint, $payload);
 
             $data = $response->json() ?? [];
 
