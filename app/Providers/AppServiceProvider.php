@@ -29,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
         // fecha mayor. Los originales son de root; ver InventoryEngineOrdenado.
         $this->app->bind(\App\Services\Inventory\InventoryEngine::class, \App\Services\Inventory\InventoryEngineOrdenado::class);
         $this->app->bind(\App\Services\Catalog\CatalogProducts::class, \App\Services\Catalog\CatalogProductsOrdenado::class);
+        // Contabilizar una factura electronica fuera del POS encola su envio
+        // a la DIAN. El motor es de root; ver SaleInvoiceEngineConEnvioDian.
+        $this->app->bind(\App\Services\Sales\SaleInvoiceEngine::class, \App\Services\Sales\SaleInvoiceEngineConEnvioDian::class);
         // Cola de impresión browser (QZ Tray) — vive durante el request.
         $this->app->singleton(BrowserPrintQueue::class);
         // Acumula entradas de auditoría durante la transacción en curso.

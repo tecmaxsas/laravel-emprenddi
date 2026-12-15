@@ -95,7 +95,11 @@ class SendInvoiceToDian implements ShouldBeUnique, ShouldQueue
         }
 
         try {
-            $result = $sender->send($invoice);
+            // La DIAN rechaza la factura cuya fecha de emision no es la de la
+            // firma (FAD09e). Un borrador contabilizado dias despues, o un
+            // reintento que cruza la medianoche, se transmite con la fecha de
+            // hoy; la factura, su asiento y su IVA conservan la original.
+            $result = $sender->send($invoice, $invoice->date?->isToday() === false ? now() : null);
         } catch (\Throwable $e) {
             Log::warning('SendInvoiceToDian: falló el envío', [
                 'invoice_id' => $invoice->id,
