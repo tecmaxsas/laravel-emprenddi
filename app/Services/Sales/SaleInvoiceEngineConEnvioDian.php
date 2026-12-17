@@ -3,6 +3,7 @@
 namespace App\Services\Sales;
 
 use App\Jobs\SendInvoiceToDian;
+use App\Models\CustomerAdvance;
 use App\Models\SaleInvoice;
 
 /**
@@ -45,5 +46,36 @@ class SaleInvoiceEngineConEnvioDian extends SaleInvoiceEngine
         }
 
         return $contabilizada;
+    }
+
+    /**
+     * Al corregir una venta, los pagos que venian de un anticipo devuelven
+     * ese dinero al saldo a favor del cliente antes de borrarse.
+     *
+     * El original reversa el asiento del pago y lo borra, pero deja el
+     * anticipo marcado como aplicado: el abono queda gastado en nada. Asi la
+     * factura vuelve a mostrar saldo pendiente mientras el estado de cuenta
+     * (que cuenta el anticipo completo) la da por pagada. PERFUM BY ALEJA
+     * VELASQUEZ (empresa 21) quedo con $1.411.518 de diferencia el 19-nov-2026
+     * por una correccion de L108-433 desde el POS. PaymentDeleter ya lo hacia.
+     */
+    protected function revertirPagos(SaleInvoice $invoice): void
+    {
+        foreach ($invoice->payments as $payment) {
+            if (! $payment->customer_advance_id) {
+                continue;
+            }
+
+            $anticipo = CustomerAdvance::withoutGlobalScopes()->find($payment->customer_advance_id);
+
+            if ($anticipo) {
+                // Nunca por debajo de cero, igual que PaymentDeleter.
+                $anticipo->update([
+                    'applied_amount' => max(0, round((float) $anticipo->applied_amount - (float) $payment->amount, 2)),
+                ]);
+            }
+        }
+
+        parent::revertirPagos($invoice);
     }
 }
