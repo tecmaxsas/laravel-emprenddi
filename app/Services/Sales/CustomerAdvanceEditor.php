@@ -201,7 +201,12 @@ class CustomerAdvanceEditor
     /** @return \Illuminate\Support\Collection<int, Payment> */
     public function cobrosDe(CustomerAdvance $abono)
     {
+        // withoutGlobalScopes() tambien quita SoftDeletes. Sin el whereNull
+        // entraban los cobros ya borrados (p. ej. al corregir la venta en el
+        // POS, que borra el cobro y reaplica el anticipo a la factura nueva) y
+        // el abono quedaba imposible de borrar: «Este pago ya está borrado».
         return Payment::withoutGlobalScopes()
+            ->whereNull('deleted_at')
             ->where('customer_advance_id', $abono->id)
             ->orderBy('id')
             ->get();
