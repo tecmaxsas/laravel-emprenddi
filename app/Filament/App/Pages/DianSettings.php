@@ -1725,8 +1725,12 @@ class DianSettings extends Page implements HasForms
      */
     protected function normalizeResolutionItem(array $row): array
     {
+        // Los elementos vacíos del XML de la DIAN llegan como arreglo
+        // (p. ej. TechnicalKey con nil="true" en rangos sin clave técnica):
+        // se toma su _value si lo trae y, si no, cuentan como ausentes.
+        $scalar = fn ($v) => is_array($v) ? (is_scalar($v['_value'] ?? null) ? $v['_value'] : null) : $v;
         $pick = fn (array $keys, $default = null) => collect($keys)
-            ->map(fn ($k) => $row[$k] ?? null)
+            ->map(fn ($k) => $scalar($row[$k] ?? null))
             ->first(fn ($v) => $v !== null && $v !== '') ?? $default;
 
         $docTypeId = (int) $pick(['type_document_id', 'TypeDocumentId', 'document_type_id', 'DocumentTypeId']);
