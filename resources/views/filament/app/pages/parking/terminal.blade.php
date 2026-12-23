@@ -229,6 +229,10 @@
                 <div class="pt-modal-head pt-modal-head-blue">
                     <h2>
                         ⏏️ Salida · <code class="pt-modal-plate">{{ $sess->plate }}</code>
+                        {{-- Corregir la placa sin anular la entrada: el error de
+                             digitacion se arregla aqui mismo, con el carro adentro. --}}
+                        <button type="button" wire:click="abrirCorreccionDePlaca"
+                                class="pt-plate-edit" title="Corregir la placa">✏️</button>
                         @if ($selectedSpace)
                             · Espacio <code>{{ $selectedSpace->code }}</code>
                         @endif
@@ -236,6 +240,49 @@
                     <button type="button" wire:click="closeModal" class="pt-modal-close">✕</button>
                 </div>
                 <div class="pt-modal-body">
+                    @if ($editandoPlaca)
+                        <div class="pt-plate-fix">
+                            <div class="pt-plate-fix-head">✏️ Corregir la placa (sin anular la entrada)</div>
+                            <div class="pt-plate-fix-row">
+                                <div class="pt-field">
+                                    <label>Placa correcta</label>
+                                    <input type="text" maxlength="20"
+                                           wire:model="placaCorregida"
+                                           wire:keydown.enter.prevent="corregirPlaca"
+                                           class="pt-plate-input"
+                                           autofocus />
+                                </div>
+                                <div class="pt-field pt-plate-fix-reason">
+                                    <label>Motivo (opcional)</label>
+                                    <input type="text" maxlength="120"
+                                           wire:model="motivoCorreccion"
+                                           wire:keydown.enter.prevent="corregirPlaca"
+                                           placeholder="Error de digitación" />
+                                </div>
+                                <button type="button" wire:click="corregirPlaca" class="pt-btn pt-btn-green">
+                                    ✓ Guardar
+                                </button>
+                                <button type="button" wire:click="cerrarCorreccionDePlaca" class="pt-btn pt-btn-gray">
+                                    Cancelar
+                                </button>
+                            </div>
+                            <div class="pt-plate-fix-hint">
+                                Queda registrado quién la corrigió y cuál era la anterior. Si la placa
+                                nueva tiene mensualidad, el cobro se recalcula al guardar.
+                            </div>
+                        </div>
+                    @elseif ($sess->plateWasCorrected())
+                        <div class="pt-plate-fixed">
+                            <span>
+                                ✏️ Placa corregida — la entrada se registró como
+                                <code>{{ $sess->originalPlate() }}</code>
+                            </span>
+                            <button type="button" wire:click="reimprimirTicket" class="pt-plate-reprint">
+                                🖨 Reimprimir tiquete
+                            </button>
+                        </div>
+                    @endif
+
                     <div class="pt-session-summary">
                         <div>
                             <div class="pt-summary-label">Entrada</div>
@@ -669,6 +716,26 @@
         .pt-payment { margin-bottom:14px; }
         .pt-payment-head { font-size:11px; text-transform:uppercase; color:#6b7280; font-weight:700; margin-bottom:8px; }
         .pt-payment-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; }
+
+        /* Correccion de placa. Los inputs llevan el color forzado igual que
+           los de anulacion: en modo oscuro el tema pinta el fondo negro y la
+           placa quedaba ilegible sobre el panel ambar. */
+        .pt-plate-edit { background:rgba(255,255,255,.22); border:0; border-radius:6px; cursor:pointer; font-size:13px; line-height:1; padding:4px 7px; margin-left:4px; }
+        .pt-plate-edit:hover { background:rgba(255,255,255,.4); }
+        .pt-plate-fix { background:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:12px 14px; margin-bottom:14px; }
+        .pt-plate-fix-head { font-size:12px; font-weight:800; color:#92400e; margin-bottom:9px; }
+        .pt-plate-fix-row { display:flex; gap:9px; align-items:flex-end; flex-wrap:wrap; }
+        .pt-plate-fix-row .pt-field { margin-bottom:0; }
+        .pt-plate-fix-row input { padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background-color:#fff !important; color:#0f172a !important; }
+        .pt-plate-fix-row input::placeholder { color:#94a3b8 !important; }
+        .pt-plate-input { font-family:ui-monospace, monospace; font-size:19px !important; font-weight:800; letter-spacing:.09em; text-transform:uppercase; width:170px; }
+        .pt-plate-fix-reason { flex:1; min-width:170px; }
+        .pt-plate-fix-reason input { width:100%; }
+        .pt-plate-fix-hint { font-size:11.5px; color:#92400e; margin-top:8px; }
+        .pt-plate-fixed { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:9px; padding:8px 12px; margin-bottom:12px; font-size:12px; color:#475569; }
+        .pt-plate-fixed code { font-family:ui-monospace, monospace; font-weight:800; color:#0f172a; }
+        .pt-plate-reprint { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:6px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; }
+        .pt-plate-reprint:hover { background:#f8fafc; }
 
         .pt-cancel summary { cursor:pointer; font-size:12px; color:#6b7280; font-weight:600; margin-bottom:6px; }
         .pt-cancel-body { display:flex; gap:7px; margin-top:6px; }

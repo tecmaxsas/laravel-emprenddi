@@ -17,6 +17,7 @@ use App\Models\InventoryOpening;
 use App\Models\InventoryTransfer;
 use App\Models\JournalEntry;
 use App\Models\Location;
+use App\Models\Parking\ParkingSession;
 use App\Models\PartnerMovement;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
@@ -105,6 +106,20 @@ class AuditRegistry
     ];
 
     /**
+     * Modelos que NO se auditan enteros, pero que sí aparecen en la bitácora
+     * por acciones puntuales (ver AuditRecorder::accion).
+     *
+     * Están aquí solo para tener nombre en la pantalla: `audita()` sigue
+     * diciendo que no, así que el observador no se les engancha y sus
+     * `created`/`updated` no generan una sola línea.
+     *
+     * @var array<class-string<Model>, string>
+     */
+    public const MODELOS_POR_ACCION = [
+        ParkingSession::class => 'Sesión de parqueo',
+    ];
+
+    /**
      * Campos que nunca se copian a la bitácora.
      *
      * Dos motivos distintos: unos son secretos que no deben quedar en una tabla
@@ -142,7 +157,9 @@ class AuditRegistry
             return '';
         }
 
-        return self::MODELOS[$clase] ?? class_basename($clase);
+        return self::MODELOS[$clase]
+            ?? self::MODELOS_POR_ACCION[$clase]
+            ?? class_basename($clase);
     }
 
     /**

@@ -35,6 +35,12 @@ class AuditLog extends Model
 
     public const EVENT_LOGIN_FAILED = 'login_failed';
 
+    /**
+     * Acción puntual sobre un modelo que no se audita entero.
+     * Ver AuditRecorder::accion().
+     */
+    public const EVENT_PARKING_PLATE_CORRECTED = 'parking_plate_corrected';
+
     /** Cómo se lee cada evento en la pantalla. */
     public const EVENTS = [
         self::EVENT_CREATED => 'Creó',
@@ -44,6 +50,7 @@ class AuditLog extends Model
         self::EVENT_LOGIN => 'Inició sesión',
         self::EVENT_LOGOUT => 'Cerró sesión',
         self::EVENT_LOGIN_FAILED => 'Intento de acceso fallido',
+        self::EVENT_PARKING_PLATE_CORRECTED => 'Corrigió la placa',
     ];
 
     /** Sin `updated_at`: una entrada nunca se modifica. */

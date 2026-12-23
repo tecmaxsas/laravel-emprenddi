@@ -2,10 +2,12 @@
 
 namespace App\Services\Parking;
 
+use App\Models\AuditLog;
 use App\Models\Parking\ParkingLot;
 use App\Models\Parking\ParkingMembership;
 use App\Models\Parking\ParkingSession;
 use App\Models\Parking\ParkingSpace;
+use App\Services\Audit\AuditRecorder;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Auth;
@@ -236,6 +238,103 @@ class ParkingSessionEngine
             ]);
             $this->releaseSpace($session);
         });
+
+        return $session->fresh();
+    }
+
+    /**
+     * Corrige la placa de un vehiculo que ya entro.
+     *
+     * El operario digita la placa en segundos con el carro encima y se
+     * equivoca: un 0 por una O, dos letras volteadas. Hasta ahora la unica
+     * salida era anular la entrada y volver a registrarla —con el vehiculo ya
+     * adentro y la fila esperando—, lo que ademas soltaba y volvia a tomar el
+     * espacio, y dejaba una sesion anulada por cada error de digitacion.
+     *
+     * Solo sesiones activas. Una cerrada ya tiene factura emitida con la placa
+     * impresa: eso no se corrige cambiando un campo, se corrige con una nota.
+     *
+     * @param  string|null  $reason  Motivo, opcional: pedirlo obligatorio en la
+     *                               porteria solo vuelve a costar el tiempo que esto ahorra.
+     */
+    public function corregirPlaca(ParkingSession $session, string $plate, ?string $reason = null): ParkingSession
+    {
+        if (! $session->isActive()) {
+            throw new RuntimeException(
+                'Solo se puede corregir la placa mientras el vehículo está adentro. '
+                .'Esta sesión ya fue cerrada o anulada.'
+            );
+        }
+
+        $nueva = $this->normalizePlate($plate);
+        if ($nueva === '') {
+            throw new RuntimeException('La placa es obligatoria.');
+        }
+
+        $anterior = (string) $session->plate;
+        if ($nueva === $anterior) {
+            throw new RuntimeException("La placa ya es {$nueva}: no hay nada que corregir.");
+        }
+
+        // La misma regla del checkIn: dos vehiculos adentro del mismo
+        // parqueadero no pueden compartir placa, o la salida no sabria a cual
+        // de los dos cobrarle.
+        $ocupada = ParkingSession::query()
+            ->where('parking_lot_id', $session->parking_lot_id)
+            ->where('plate', $nueva)
+            ->where('status', ParkingSession::STATUS_ACTIVE)
+            ->whereKeyNot($session->getKey())
+            ->exists();
+        if ($ocupada) {
+            throw new RuntimeException(
+                "Ya hay otro vehículo adentro con la placa {$nueva}. "
+                .'Revisa cuál de los dos está mal registrado.'
+            );
+        }
+
+        $motivo = trim((string) $reason);
+
+        $historial = $session->plate_history ?? [];
+        $historial[] = [
+            'from' => $anterior,
+            'to' => $nueva,
+            'at' => now()->toDateTimeString(),
+            'user_id' => Auth::id(),
+            'user_name' => Auth::user()?->name,
+            'reason' => $motivo !== '' ? $motivo : null,
+        ];
+
+        // La cobertura de mensualidad/convenio se resuelve POR PLACA, asi que
+        // corregirla puede meter o sacar al vehiculo de una mensualidad —y ese
+        // es justo el caso que mas duele: al mensualizado le digitaron mal la
+        // placa y le iban a cobrar. Se recalcula a la hora de ENTRADA, que es
+        // cuando la cobertura debio aplicar, no a la de la correccion.
+        $membership = $this->memberships->findCoverageFor(
+            $nueva,
+            (int) $session->parking_lot_id,
+            $session->entry_at,
+        );
+
+        DB::transaction(function () use ($session, $nueva, $historial, $membership) {
+            $session->update([
+                'plate' => $nueva,
+                'plate_history' => $historial,
+                'parking_membership_id' => $membership?->id,
+            ]);
+        });
+
+        // Queda en la bitacora aparte del historial de la sesion: una placa
+        // corregida puede volver gratis un parqueo cobrado (si la nueva tiene
+        // mensualidad), y eso se busca por usuario, no por vehiculo.
+        app(AuditRecorder::class)->accion(
+            $session,
+            AuditLog::EVENT_PARKING_PLATE_CORRECTED,
+            [
+                'placa' => ['antes' => $anterior, 'despues' => $nueva],
+                'motivo' => $motivo !== '' ? $motivo : 'Sin motivo indicado',
+            ],
+            'Ticket #'.str_pad((string) $session->getKey(), 6, '0', STR_PAD_LEFT)." — {$nueva}",
+        );
 
         return $session->fresh();
     }

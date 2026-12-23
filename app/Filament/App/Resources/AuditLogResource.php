@@ -144,7 +144,12 @@ class AuditLogResource extends Resource
 
                 Tables\Filters\SelectFilter::make('auditable_type')
                     ->label('Tipo de registro')
-                    ->options(AuditRegistry::MODELOS)
+                    // Los que se auditan enteros y los que aparecen solo por
+                    // acciones puntuales: en la pantalla no se distinguen.
+                    ->options(fn () => collect(AuditRegistry::MODELOS)
+                        ->merge(AuditRegistry::MODELOS_POR_ACCION)
+                        ->sort()
+                        ->all())
                     ->multiple(),
 
                 Tables\Filters\Filter::make('rango')

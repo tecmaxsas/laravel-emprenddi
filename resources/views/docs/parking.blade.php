@@ -69,6 +69,7 @@
                 'Salida: busca por placa, ve el monto calculado en vivo con desglose por concepto (tiempo, cortesía, tope diario), elige medio de pago + cuenta + tipo de factura, sube foto de salida (opcional) y procesa.',
                 'Cobro normal: emite factura POS o electrónica DIAN. La sesión queda enlazada a la factura y al turno de caja del operario.',
                 'Ticket perdido: cobra con la tarifa especial y deja la sesión marcada como tal.',
+                'Corrección de placa: si el operario se equivocó al digitarla, la corrige desde la misma pantalla de salida (✏️ junto a la placa) sin anular la entrada. No se mueve la hora de entrada ni se suelta el espacio, y si la placa corregida tiene mensualidad el cobro se recalcula de una. Queda registrado quién la cambió, cuál era la anterior y el motivo.',
                 'Anulación: el operario con permiso parking.cancel puede anular una sesión con motivo auditable (errores de registro).',
             ],
         ],

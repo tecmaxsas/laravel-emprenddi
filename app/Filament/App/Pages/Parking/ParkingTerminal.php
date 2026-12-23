@@ -96,6 +96,16 @@ class ParkingTerminal extends Page
 
     public string $extraSearch = '';
 
+    /**
+     * Correccion de placa: el editor esta cerrado hasta que el operario lo
+     * abre, para que no compita con el boton de cobrar.
+     */
+    public bool $editandoPlaca = false;
+
+    public string $placaCorregida = '';
+
+    public string $motivoCorreccion = '';
+
     /** Cierre de caja: modal + inputs */
     public bool $showCloseSessionModal = false;
 
@@ -644,6 +654,7 @@ class ParkingTerminal extends Page
         $this->activeSessionId = $session->id;
         $this->selectedSpaceId = $session->parking_space_id;
         $this->mode = 'exit';
+        $this->cerrarCorreccionDePlaca();
         $this->resetExitForm();
         $this->refreshQuote();
     }
@@ -933,6 +944,83 @@ class ParkingTerminal extends Page
         }
     }
 
+    /* ------------------------------------------------------------------ */
+    /*  Correccion de placa */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Abre el editor de placa con la actual puesta, para que el operario solo
+     * arregle el caracter equivocado en vez de volver a digitarla entera.
+     */
+    public function abrirCorreccionDePlaca(): void
+    {
+        $session = $this->activeSession;
+        if (! $session || ! $session->isActive()) {
+            return;
+        }
+
+        $this->placaCorregida = (string) $session->plate;
+        $this->motivoCorreccion = '';
+        $this->editandoPlaca = true;
+    }
+
+    public function cerrarCorreccionDePlaca(): void
+    {
+        $this->editandoPlaca = false;
+        $this->placaCorregida = '';
+        $this->motivoCorreccion = '';
+    }
+
+    /**
+     * Guarda la placa corregida. El cobro se recotiza de una: si la placa
+     * nueva tiene mensualidad, el total baja a cero en la misma pantalla y el
+     * operario lo ve antes de cobrar.
+     */
+    public function corregirPlaca(): void
+    {
+        $session = $this->activeSession;
+        if (! $session) {
+            return;
+        }
+
+        $anterior = (string) $session->plate;
+
+        try {
+            $corregida = app(ParkingSessionEngine::class)->corregirPlaca(
+                $session,
+                $this->placaCorregida,
+                $this->motivoCorreccion,
+            );
+
+            $this->cerrarCorreccionDePlaca();
+            $this->refreshQuote();
+
+            Notification::make()
+                ->title("✓ Placa corregida · {$corregida->plate}")
+                ->body("Antes: {$anterior}. El tiquete impreso quedó con la placa anterior: "
+                    .'reimprímelo si el cliente lo tiene.')
+                ->success()->send();
+        } catch (\Throwable $e) {
+            $this->notify('danger', 'No se pudo corregir la placa', $e->getMessage());
+        }
+    }
+
+    /**
+     * Vuelve a sacar el tiquete de entrada. Despues de corregir una placa el
+     * cliente tiene en la mano uno con la placa vieja, y en la salida se
+     * compara ticket contra vehiculo.
+     */
+    public function reimprimirTicket(): void
+    {
+        $session = $this->activeSession;
+        if (! $session || ! $session->isActive()) {
+            return;
+        }
+
+        $this->printTicketId = $session->id;
+        $this->dispatch('parking-ticket-ready', sessionId: $session->id);
+    }
+
     public function cancelSession(): void
     {
         $session = $this->activeSession;
@@ -1058,6 +1146,7 @@ class ParkingTerminal extends Page
     public function closeModal(): void
     {
         $this->mode = 'idle';
+        $this->cerrarCorreccionDePlaca();
         $this->selectedSpaceId = null;
         $this->activeSessionId = null;
         $this->quote = null;

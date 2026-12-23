@@ -4,12 +4,14 @@ namespace App\Filament\App\Pages\Parking\Reports;
 
 use App\Models\Parking\ParkingLot;
 use App\Models\Parking\ParkingSession;
+use App\Services\Parking\ParkingSessionEngine;
 use App\Support\ClockFormat;
 use App\Support\ModuleGate;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Tables;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -93,7 +95,14 @@ class ParkingSessionsReport extends Page implements HasForms, HasTable
                 Tables\Columns\TextColumn::make('id')->label('Ticket')
                     ->formatStateUsing(fn ($state) => '#'.str_pad((string) $state, 6, '0', STR_PAD_LEFT))
                     ->fontFamily('mono'),
-                Tables\Columns\TextColumn::make('plate')->label('Placa')->fontFamily('mono')->weight('semibold'),
+                Tables\Columns\TextColumn::make('plate')->label('Placa')->fontFamily('mono')->weight('semibold')
+                    // Una placa corregida se marca: en una conciliación contra
+                    // las cámaras o la minuta de la portería, la placa de este
+                    // reporte y la del tiquete no coinciden, y hay que saber
+                    // por qué sin tener que abrir la bitácora.
+                    ->description(fn (ParkingSession $record) => $record->plateWasCorrected()
+                        ? 'Entró como '.$record->originalPlate()
+                        : null),
                 Tables\Columns\TextColumn::make('parkingLot.name')->label('Parqueadero')->toggleable(),
                 Tables\Columns\TextColumn::make('vehicleType.name')->label('Vehículo')->toggleable()->placeholder('—'),
                 Tables\Columns\TextColumn::make('entry_at')->label('Entrada')->dateTime(ClockFormat::datetime()),
@@ -112,6 +121,56 @@ class ParkingSessionsReport extends Page implements HasForms, HasTable
                 Tables\Columns\TextColumn::make('invoice_number')->label('Factura')
                     ->state(fn (ParkingSession $record) => $record->saleInvoice?->fullNumber() ?? '—')
                     ->fontFamily('mono')->toggleable(),
+            ])
+            ->actions([
+                // El error de digitación a veces aparece después, buscando el
+                // vehículo en el reporte. Mientras siga adentro se corrige
+                // desde aquí sin tener que ir al terminal.
+                Tables\Actions\Action::make('corregirPlaca')
+                    ->label('Corregir placa')
+                    ->icon('heroicon-o-pencil-square')
+                    ->color('warning')
+                    ->visible(fn (ParkingSession $record) => $record->isActive()
+                        && auth()->user()?->can('parking.use'))
+                    ->modalHeading('Corregir la placa')
+                    ->modalDescription('El vehículo sigue adentro: se corrige la placa sin anular la entrada. '
+                        .'Queda registrado quién la cambió y cuál era la anterior.')
+                    ->modalSubmitActionLabel('Guardar')
+                    ->form(fn (ParkingSession $record) => [
+                        Forms\Components\TextInput::make('plate')
+                            ->label('Placa correcta')
+                            ->required()
+                            ->maxLength(20)
+                            ->default($record->plate)
+                            ->extraInputAttributes(['style' => 'text-transform:uppercase; font-family:ui-monospace, monospace; font-weight:700;']),
+                        Forms\Components\TextInput::make('reason')
+                            ->label('Motivo (opcional)')
+                            ->maxLength(120)
+                            ->placeholder('Error de digitación'),
+                    ])
+                    ->action(function (ParkingSession $record, array $data) {
+                        $anterior = (string) $record->plate;
+
+                        try {
+                            $corregida = app(ParkingSessionEngine::class)->corregirPlaca(
+                                $record,
+                                (string) $data['plate'],
+                                $data['reason'] ?? null,
+                            );
+                        } catch (\Throwable $e) {
+                            Notification::make()->danger()
+                                ->title('No se pudo corregir la placa')
+                                ->body($e->getMessage())
+                                ->send();
+
+                            return;
+                        }
+
+                        Notification::make()->success()
+                            ->title('Placa corregida')
+                            ->body("{$anterior} → {$corregida->plate}")
+                            ->send();
+                    }),
             ])
             ->headerActions([
                 Tables\Actions\Action::make('summary')

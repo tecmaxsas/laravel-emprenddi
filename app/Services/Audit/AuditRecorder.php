@@ -77,6 +77,39 @@ class AuditRecorder
         ]);
     }
 
+    /**
+     * Una acción con nombre propio sobre un modelo que NO está en el registro.
+     *
+     * El registro decide qué modelos se auditan enteros —cada `created`, cada
+     * `updated`— y hay modelos que a propósito no se quieren así: una sesión de
+     * parqueo se crea y se cierra cientos de veces al día y llenaría la
+     * bitácora de ruido. Pero una acción concreta sobre ese mismo modelo sí
+     * merece quedar anotada: corregir la placa de un vehículo que ya entró
+     * puede volver gratis un parqueo cobrado.
+     *
+     * Por eso este camino no consulta el registro. No es una puerta trasera: no
+     * se dispara solo con un `save()`, lo pide quien llama, una vez y a
+     * propósito, con el nombre del evento que quiere ver en la pantalla.
+     *
+     * @param  array<string, mixed>|null  $cambios
+     * @param  string|null  $etiqueta  Cómo se identifica el registro para un humano.
+     */
+    public function accion(Model $modelo, string $evento, ?array $cambios = null, ?string $etiqueta = null): void
+    {
+        if (! $this->activo) {
+            return;
+        }
+
+        $this->registrar([
+            'company_id' => $this->empresaDe($modelo),
+            'event' => $evento,
+            'auditable_type' => $modelo::class,
+            'auditable_id' => $modelo->getKey(),
+            'auditable_label' => $etiqueta ?: AuditRegistry::describir($modelo),
+            'changes' => $cambios,
+        ]);
+    }
+
     /** Un evento de sesión: entrar, salir, o fallar al entrar. */
     public function sesion(string $evento, ?User $usuario = null, ?int $companyId = null, ?array $datos = null): void
     {

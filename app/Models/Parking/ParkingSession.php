@@ -42,6 +42,7 @@ class ParkingSession extends Model
         'parking_membership_id',
         'rate_id',
         'plate',
+        'plate_history',
         'space_code',
         'entry_photo_path',
         'exit_photo_path',
@@ -74,6 +75,7 @@ class ParkingSession extends Model
             'paid_amount' => 'decimal:2',
             'cap_applied' => 'boolean',
             'breakdown' => 'array',
+            'plate_history' => 'array',
             'total_minutes' => 'integer',
             'free_minutes' => 'integer',
             'charge_minutes' => 'integer',
@@ -133,5 +135,25 @@ class ParkingSession extends Model
     public function statusLabel(): string
     {
         return self::STATUSES[$this->status] ?? $this->status;
+    }
+
+    /** ¿A esta sesión le corrigieron la placa después de registrar la entrada? */
+    public function plateWasCorrected(): bool
+    {
+        return ! empty($this->plate_history);
+    }
+
+    /**
+     * Con qué placa se registró la entrada, si se corrigió después.
+     *
+     * Es la de la PRIMERA corrección, no la de la última: lo que se quiere
+     * saber es con qué quedó impreso el tiquete que tiene el cliente, y eso no
+     * cambia porque la placa se haya corregido dos veces.
+     */
+    public function originalPlate(): ?string
+    {
+        $historial = $this->plate_history ?? [];
+
+        return $historial === [] ? null : ($historial[0]['from'] ?? null);
     }
 }
