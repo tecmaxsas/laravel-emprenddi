@@ -128,6 +128,11 @@ class ParkingRateResource extends Resource
                         ->helperText('Cada X horas se acumula otra plena y arranca un nuevo ciclo.')
                         ->visible(fn (Forms\Get $get) => $get('type') === 'cyclic_cap'),
 
+                    Forms\Components\TextInput::make('initial_free_minutes')
+                        ->label('Minutos gratis al inicio (solo primer ciclo)')->numeric()->minValue(0)->default(0)
+                        ->helperText('Ej. 180 = las primeras 3 h no se cobran. A diferencia de los minutos de cortesía, no corre los ciclos.')
+                        ->visible(fn (Forms\Get $get) => $get('type') === 'cyclic_cap'),
+
                     Forms\Components\Select::make('rounding')
                         ->label('Redondeo')->native(false)
                         ->options([

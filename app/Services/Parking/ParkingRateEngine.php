@@ -35,6 +35,10 @@ use Carbon\CarbonInterface;
  *    amount        number   tarifa por unidad ($ por minuto o por hora)
  *    cycle_amount  number   monto de la tarifa plena
  *    cycle_hours   number   duracion del ciclo (default 12)
+ *    initial_free_minutes int minutos sin cobro al inicio de la estadia, solo
+ *                           en el primer ciclo (a diferencia de free_minutes,
+ *                           no corre los ciclos: estos siguen contando desde
+ *                           el ingreso)
  *
  * ============================================================
  * SALIDA del metodo calculate()
@@ -346,17 +350,58 @@ class ParkingRateEngine
         $completeCycles = intdiv($minutes, $cycleMinutes);
         $partialMinutes = $minutes - ($completeCycles * $cycleMinutes);
 
+        // Cortesia del primer ciclo: los primeros N minutos de la estadia no
+        // se cobran, pero los ciclos siguen contando desde el ingreso.
+        $initialFree = min($cycleMinutes, max(0, (int) ($config['initial_free_minutes'] ?? 0)));
+
         $breakdown = [];
         $amount = 0.0;
 
-        if ($completeCycles > 0) {
-            $cyclesTotal = $completeCycles * $cycleAmount;
+        if ($initialFree > 0) {
             $breakdown[] = [
-                'label' => "{$completeCycles} × plena de {$cycleHours}h × $"
+                'label' => 'Primeros '.$this->formatMinutes(min($initialFree, $minutes)).' sin cobro',
+                'amount' => 0.0,
+            ];
+        }
+
+        $fullCycles = $completeCycles;
+        if ($completeCycles > 0 && $initialFree > 0) {
+            // El primer ciclo completo cobra solo lo que paso la cortesia,
+            // topado a la plena.
+            $firstCharge = 0.0;
+            $firstLabel = '';
+            if ($cycleMinutes - $initialFree > 0) {
+                [$firstCharge, $firstLabel] = $this->cyclicPartialCharge(
+                    $baseType, $unitRate, $cycleMinutes - $initialFree, $rounding, $roundingUnitMin,
+                );
+            }
+            if ($firstCharge > 0) {
+                $capped = $firstCharge >= $cycleAmount;
+                $breakdown[] = [
+                    'label' => $capped
+                        ? "Primer ciclo de {$cycleHours}h: plena $".number_format($cycleAmount, 0, ',', '.')
+                        : "Primer ciclo de {$cycleHours}h: ".$firstLabel,
+                    'amount' => min($firstCharge, $cycleAmount),
+                ];
+                $amount += min($firstCharge, $cycleAmount);
+            }
+            $fullCycles--;
+        }
+
+        if ($fullCycles > 0) {
+            $cyclesTotal = $fullCycles * $cycleAmount;
+            $breakdown[] = [
+                'label' => "{$fullCycles} × plena de {$cycleHours}h × $"
                     .number_format($cycleAmount, 0, ',', '.'),
                 'amount' => $cyclesTotal,
             ];
             $amount += $cyclesTotal;
+        }
+
+        // Si la estadia no completa el primer ciclo, la cortesia sale del
+        // tramo en curso.
+        if ($completeCycles === 0) {
+            $partialMinutes = max(0, $partialMinutes - $initialFree);
         }
 
         if ($partialMinutes > 0) {
@@ -441,6 +486,11 @@ class ParkingRateEngine
             default => $minutes,
         };
         return (int) ($rounded * $unit);
+    }
+
+    protected function formatMinutes(int $minutes): string
+    {
+        return $minutes % 60 === 0 ? intdiv($minutes, 60).' h' : "{$minutes} min";
     }
 
     protected function describeTier(string $type, array $tier, int $minutesInTier): string
