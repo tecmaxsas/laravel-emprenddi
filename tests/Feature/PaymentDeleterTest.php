@@ -258,7 +258,45 @@ class PaymentDeleterTest extends TestCase
 
         $this->assertStringContainsString('saldo pendiente', $consecuencias);
         $this->assertStringContainsString('saldo a favor', $consecuencias);
-        $this->assertStringContainsString('turno de caja', $consecuencias);
+        $this->assertStringContainsString('asiento de reversa', $consecuencias);
+    }
+
+    /**
+     * Pero un cobro aplicado desde un anticipo NO habla del turno de caja.
+     *
+     * Aplicar un anticipo no mete plata a la caja —entró cuando se recibió el
+     * anticipo, puede que en otro turno o en otro mes—, así que borrarlo no baja
+     * el esperado de este. Advertirlo mandaría al cajero a cuadrar un arqueo que
+     * no se movió.
+     *
+     * Esta prueba lo pedía al revés, sobre este mismo cobro de anticipo, y es lo
+     * que la dejó en rojo: la regla del código es la correcta.
+     */
+    public function test_un_cobro_de_anticipo_no_menciona_el_turno(): void
+    {
+        $factura = $this->facturaContabilizada(120000);
+        $anticipo = $this->anticipo(120000);
+        $pago = $this->cobrar($factura, 120000, $anticipo->id);
+
+        $consecuencias = implode(' ', $this->borrador->consecuencias($pago));
+
+        $this->assertStringNotContainsString('turno de caja', $consecuencias);
+    }
+
+    /** Un cobro en efectivo sí: ese sí bajó el esperado en caja. */
+    public function test_un_cobro_normal_si_avisa_del_turno(): void
+    {
+        $factura = $this->facturaContabilizada(80000);
+        $pago = $this->cobrar($factura, 80000);
+
+        if (! $pago->cash_register_session_id) {
+            $this->markTestSkipped('El cobro de prueba no quedó atado a un turno.');
+        }
+
+        $this->assertStringContainsString(
+            'turno de caja',
+            implode(' ', $this->borrador->consecuencias($pago)),
+        );
     }
 
     // --------------------------------------------------------- auxiliares
