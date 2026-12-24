@@ -41,6 +41,15 @@ class AuditLog extends Model
      */
     public const EVENT_PARKING_PLATE_CORRECTED = 'parking_plate_corrected';
 
+    /**
+     * Soporte entró al sistema como un usuario de la empresa, y volvió.
+     * Queda en la bitácora de la empresa a propósito: el cliente tiene derecho
+     * a saber quién entró a su sistema y cuándo.
+     */
+    public const EVENT_SUPPORT_SESSION_STARTED = 'support_session_started';
+
+    public const EVENT_SUPPORT_SESSION_ENDED = 'support_session_ended';
+
     /** Cómo se lee cada evento en la pantalla. */
     public const EVENTS = [
         self::EVENT_CREATED => 'Creó',
@@ -51,6 +60,8 @@ class AuditLog extends Model
         self::EVENT_LOGOUT => 'Cerró sesión',
         self::EVENT_LOGIN_FAILED => 'Intento de acceso fallido',
         self::EVENT_PARKING_PLATE_CORRECTED => 'Corrigió la placa',
+        self::EVENT_SUPPORT_SESSION_STARTED => 'Soporte entró como el usuario',
+        self::EVENT_SUPPORT_SESSION_ENDED => 'Soporte salió de la sesión',
     ];
 
     /** Sin `updated_at`: una entrada nunca se modifica. */

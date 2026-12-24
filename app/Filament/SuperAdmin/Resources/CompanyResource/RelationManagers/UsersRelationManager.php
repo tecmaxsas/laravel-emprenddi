@@ -4,6 +4,8 @@ namespace App\Filament\SuperAdmin\Resources\CompanyResource\RelationManagers;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Support\Suplantacion;
+use App\Support\AccesoAlPanel;
 use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -150,6 +152,58 @@ class UsersRelationManager extends RelationManager
                     }),
             ])
             ->actions([
+                // Entrar como el usuario. Es la acción de soporte de verdad:
+                // la mitad de los reportes no se reproducen desde afuera
+                // porque dependen de los permisos de ese usuario, de su sede o
+                // de su turno de caja abierto. Lo que había antes era pedirle
+                // la clave al cliente o cambiársela —dejándolo por fuera
+                // mientras tanto—, que es peor que esto por donde se mire.
+                Tables\Actions\Action::make('entrarComo')
+                    ->label('Entrar como')
+                    ->icon('heroicon-o-arrow-right-end-on-rectangle')
+                    ->color('danger')
+                    ->modalHeading(fn ($record) => "Entrar como {$record->email}")
+                    ->modalDescription(
+                        'Vas a ver el sistema exactamente como lo ve este usuario, con sus permisos. '
+                        .'Todo lo que hagas queda registrado en la bitácora DE LA EMPRESA a tu nombre. '
+                        .'Para volver, usa la barra roja que aparece arriba.'
+                    )
+                    ->modalSubmitActionLabel('Entrar')
+                    // Un usuario que no puede entrar por sus propios medios
+                    // tampoco puede ser suplantado: el panel lo rebotaría con
+                    // un 403 que no explica nada. Se dice aquí, antes.
+                    ->disabled(fn ($record) => AccesoAlPanel::motivos($record) !== [] || $record->is_super_admin)
+                    ->tooltip(function ($record) {
+                        if ($record->is_super_admin) {
+                            return 'No se puede entrar como otro superadministrador.';
+                        }
+
+                        $motivos = AccesoAlPanel::motivos($record);
+
+                        return $motivos === [] ? null : implode(' ', $motivos);
+                    })
+                    ->form([
+                        Forms\Components\TextInput::make('motivo')
+                            ->label('Motivo (opcional)')
+                            ->maxLength(150)
+                            ->placeholder('Caso de soporte, qué vas a revisar…')
+                            ->helperText('Queda en la bitácora de la empresa junto a tu nombre.'),
+                    ])
+                    ->action(function (array $data, $record) {
+                        try {
+                            $ruta = app(Suplantacion::class)->iniciar($record, $data['motivo'] ?? null);
+                        } catch (\Throwable $e) {
+                            Notification::make()->danger()
+                                ->title('No se pudo abrir la sesión de soporte')
+                                ->body($e->getMessage())
+                                ->send();
+
+                            return;
+                        }
+
+                        redirect()->to($ruta);
+                    }),
+
                 // Editar datos basicos: nombre, email, roles, activo (sin password).
                 Tables\Actions\Action::make('editUser')
                     ->label('Editar')
@@ -257,7 +311,7 @@ class UsersRelationManager extends RelationManager
                         // a poder entrar igual. El login responde lo mismo en
                         // los cuatro casos —«credenciales incorrectas»—, asi
                         // que soporte concluia que el reseteo no funcionaba.
-                        $impedimentos = self::porQueNoPodraEntrar($record);
+                        $impedimentos = AccesoAlPanel::motivos($record);
 
                         if ($impedimentos !== []) {
                             $cuerpo .= '<div style="margin-top:10px; padding:8px 10px; background:#fef2f2;'
@@ -297,36 +351,6 @@ class UsersRelationManager extends RelationManager
                             ->send();
                     }),
             ]);
-    }
-
-    /**
-     * Lo que va a seguir impidiendo el login aunque la clave sea correcta.
-     *
-     * `canAccessPanel()` revisa cuatro cosas y el formulario de login responde
-     * lo mismo en todas: «credenciales incorrectas». Desde soporte eso se lee
-     * como «el reseteo no funciona», y la causa real —una suscripcion
-     * vencida— no aparece por ningun lado.
-     *
-     * @return list<string>
-     */
-    private static function porQueNoPodraEntrar(User $usuario): array
-    {
-        $motivos = [];
-        $empresa = $usuario->company;
-
-        if (! $usuario->active) {
-            $motivos[] = 'El usuario está inactivo. Actívalo con el botón «Activar».';
-        }
-
-        if ($empresa && ! $empresa->active) {
-            $motivos[] = 'La empresa está inactiva.';
-        }
-
-        if ($empresa && ! $empresa->hasActiveSubscription()) {
-            $motivos[] = 'La empresa no tiene suscripción activa.';
-        }
-
-        return $motivos;
     }
 
     /**

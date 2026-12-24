@@ -12,6 +12,7 @@ use App\Services\Restaurant\BrowserPrintQueue;
 use App\Support\CurrentCompany;
 use App\Support\ModuleGate;
 use App\Support\SedeDelCajero;
+use App\Support\UltimoIngreso;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -36,6 +37,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(BrowserPrintQueue::class);
         // Acumula entradas de auditoría durante la transacción en curso.
         $this->app->singleton(AuditRecorder::class);
+        // Se consulta en cada entrada de bitácora: una sola instancia.
+        $this->app->singleton(\App\Services\Support\Suplantacion::class);
         // Empresas ya consultadas por ModuleGate en este request / job.
         $this->app->scoped(ModuleGate::MEMO, fn () => new \ArrayObject);
         // Permisos del usuario ya resueltos en este request / job.
@@ -104,6 +107,10 @@ class AppServiceProvider extends ServiceProvider
                 AuditLog::EVENT_LOGIN,
                 $evento->user instanceof User ? $evento->user : null,
             );
+
+            if ($evento->user instanceof User) {
+                UltimoIngreso::anotar($evento->user);
+            }
         });
 
         Event::listen(Logout::class, function (Logout $evento) {

@@ -7,6 +7,7 @@ use App\Filament\SuperAdmin\Resources\CompanyResource\RelationManagers\UsersRela
 use App\Models\Company;
 use App\Models\SaleInvoice;
 use App\Models\User;
+use App\Support\AccesoAlPanel;
 use App\Support\ResumenDeEmpresa;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -148,16 +149,16 @@ class SuperAdminUsersTest extends TestCase
      * responde lo mismo en todas: «credenciales incorrectas». Desde soporte
      * eso se lee como «el reseteo no funciona», y la causa real —el usuario
      * inactivo, o una suscripción vencida— no aparecía por ningún lado.
+     *
+     * Los motivos viven en AccesoAlPanel, no copiados en esta pantalla: la
+     * sesión de soporte usa los mismos para no mandar al técnico a un 403.
      */
     public function test_avisa_cuando_el_usuario_no_va_a_poder_entrar(): void
     {
         $usuario = $this->usuario();
         $usuario->update(['active' => false]);
 
-        $metodo = new \ReflectionMethod(UsersRelationManager::class, 'porQueNoPodraEntrar');
-        $metodo->setAccessible(true);
-
-        $motivos = $metodo->invoke(null, $usuario->fresh());
+        $motivos = AccesoAlPanel::motivos($usuario->fresh());
 
         $this->assertNotEmpty($motivos, 'Cambiar la clave de un usuario inactivo no sirve de nada.');
         $this->assertStringContainsString('inactivo', implode(' ', $motivos));
@@ -169,16 +170,13 @@ class SuperAdminUsersTest extends TestCase
         $usuario = $this->usuario();
         $usuario->update(['active' => true]);
 
-        $metodo = new \ReflectionMethod(UsersRelationManager::class, 'porQueNoPodraEntrar');
-        $metodo->setAccessible(true);
-
         $empresa = $usuario->company;
 
         if (! $empresa?->active || ! $empresa->hasActiveSubscription()) {
             $this->markTestSkipped('La empresa de desarrollo no está en condiciones de login.');
         }
 
-        $this->assertSame([], $metodo->invoke(null, $usuario->fresh()),
+        $this->assertSame([], AccesoAlPanel::motivos($usuario->fresh()),
             'Un aviso que sale siempre deja de leerse.');
     }
 
@@ -243,7 +241,9 @@ class SuperAdminUsersTest extends TestCase
 
     private function usuario(): User
     {
-        $usuario = User::query()->where('company_id', $this->company->id)->firstOrFail();
+        $usuario = User::query()->where('company_id', $this->company->id)
+            ->orderBy('id')
+            ->firstOrFail();
 
         $original = [
             'username' => $usuario->username,

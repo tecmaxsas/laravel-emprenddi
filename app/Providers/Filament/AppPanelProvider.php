@@ -104,6 +104,12 @@ class AppPanelProvider extends PanelProvider
                 Authenticate::class,
                 SetActiveCompany::class,
             ])
+            // Barra de sesión de soporte: solo aparece cuando un
+            // superadministrador entró como un usuario de esta empresa.
+            ->renderHook(
+                PanelsRenderHook::BODY_START,
+                fn (): string => view('partials.suplantacion-banner')->render(),
+            )
             // Botón "POS" en el topbar — order:-1 lo coloca a la izquierda
             // del user menu en el flex container del TOPBAR_END.
             ->renderHook(

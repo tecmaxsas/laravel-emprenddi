@@ -75,6 +75,8 @@ El panel principal del cliente. Aquí trabajan dueño, administrativos, cajeros,
 
 Solo para el equipo Emprenddi. Gestiona compañías clientes, planes, suscripciones, provisión manual de catálogos (PUC e impuestos), y operaciones destructivas (reset de datos transaccionales).
 
+Desde aquí también se abre una **sesión de soporte**: entrar al sistema como un usuario del cliente para ver lo que él ve, y volver con un botón. Queda registrado en la bitácora de la empresa. Ver `docs/SESION_DE_SOPORTE.md`.
+
 ### 2.3 Panel `Contador` — `pos.emprenddi.com/contador`
 
 Para contadores externos que llevan **varias empresas a la vez**. Se vinculan a las empresas que les dan acceso y desde un selector cambian de contexto. Acceso de lectura amplia + edición contable (postear, anular, ajustes). No pueden tocar configuración de empresa ni crear ventas.

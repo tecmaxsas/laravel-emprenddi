@@ -23,11 +23,25 @@ use App\Http\Controllers\PublicCustomerStatementController;
 use App\Http\Controllers\PublicMenuController;
 use App\Http\Controllers\QzSigningController;
 use App\Http\Controllers\RestaurantPrecheckController;
+use App\Http\Controllers\SoporteController;
 use App\Http\Controllers\WarrantyPrintController;
 use App\Http\Middleware\SetActiveCompany;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/app');
+
+// Salida de una sesión de soporte (el superadministrador entró como un usuario
+// de una empresa desde el SuperAdmin y vuelve a su panel). Va aquí y no en un
+// panel porque se dispara desde dentro del panel del cliente, donde el
+// superadministrador no tiene pantallas propias.
+//
+// Sin repetir el grupo `web`: este archivo ya viene dentro de él, y volver a
+// declararlo monta `StartSession` dos veces. En las rutas GET de abajo eso no
+// se nota —CSRF no se valida en lecturas—, pero en un POST la segunda pasada
+// rota el token y la petición muere con un 419.
+Route::middleware('auth')->post('/soporte/volver-al-superadmin',
+    [SoporteController::class, 'volverAlSuperAdmin'])
+    ->name('soporte.volver');
 
 // Ticket POS, exports XLSX y utilidades detras del middleware web+auth.
 // Se agrega SetActiveCompany asi CurrentCompany queda hidratado y el

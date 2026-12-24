@@ -76,6 +76,12 @@ class ContadorPanelProvider extends PanelProvider
                 PanelsRenderHook::TOPBAR_END,
                 fn (): string => view('filament.contador.topbar.active-company')->render(),
             )
+            // Barra de sesión de soporte: solo aparece cuando un
+            // superadministrador entró como un usuario de esta empresa.
+            ->renderHook(
+                PanelsRenderHook::BODY_START,
+                fn (): string => view('partials.suplantacion-banner')->render(),
+            )
             // Botón "Ayuda" en el topbar — abre emprenddi.com/docs/ en nueva
             // pestaña. Reutiliza la misma vista del panel App.
             ->renderHook(

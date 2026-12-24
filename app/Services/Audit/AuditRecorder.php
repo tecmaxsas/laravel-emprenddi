@@ -4,6 +4,7 @@ namespace App\Services\Audit;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\Support\Suplantacion;
 use App\Support\CurrentCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -93,9 +94,18 @@ class AuditRecorder
      *
      * @param  array<string, mixed>|null  $cambios
      * @param  string|null  $etiqueta  Cómo se identifica el registro para un humano.
+     * @param  User|null  $usuario  Quién la hizo, cuando no es el autenticado.
+     *                              Lo necesita la sesión de soporte: al cerrarla,
+     *                              el autenticado es el cliente y quien actúa es
+     *                              el superadministrador que está volviendo.
      */
-    public function accion(Model $modelo, string $evento, ?array $cambios = null, ?string $etiqueta = null): void
-    {
+    public function accion(
+        Model $modelo,
+        string $evento,
+        ?array $cambios = null,
+        ?string $etiqueta = null,
+        ?User $usuario = null,
+    ): void {
         if (! $this->activo) {
             return;
         }
@@ -107,7 +117,7 @@ class AuditRecorder
             'auditable_id' => $modelo->getKey(),
             'auditable_label' => $etiqueta ?: AuditRegistry::describir($modelo),
             'changes' => $cambios,
-        ]);
+        ], $usuario);
     }
 
     /** Un evento de sesión: entrar, salir, o fallar al entrar. */
@@ -143,7 +153,7 @@ class AuditRecorder
 
         $entrada = array_merge($datos, [
             'user_id' => $usuario?->getKey(),
-            'user_name' => $usuario?->name,
+            'user_name' => $this->firmar($usuario?->name),
             'user_email' => $usuario?->email,
             'ip_address' => $peticion?->ip(),
             'user_agent' => mb_substr((string) $peticion?->userAgent(), 0, 255) ?: null,
@@ -168,6 +178,25 @@ class AuditRecorder
         }
 
         $this->guardar([$entrada]);
+    }
+
+    /**
+     * Le pega a quién la firma del soporte que esté dentro.
+     *
+     * Durante una sesión de soporte el usuario autenticado es el del cliente,
+     * así que sin esto una factura hecha por nosotros aparecería firmada por su
+     * cajero —y el cliente miraría la bitácora buscando a un empleado que no
+     * hizo nada—. La columna son 150 caracteres: si no cabe, se recorta.
+     */
+    private function firmar(?string $nombre): ?string
+    {
+        $firma = app(Suplantacion::class)->firmaDelActor();
+
+        if (! $firma) {
+            return $nombre;
+        }
+
+        return mb_substr(trim(($nombre ?: 'Usuario').' · soporte: '.$firma), 0, 150);
     }
 
     /** Vuelca a la base todo lo acumulado. Se llama al hacer commit. */
