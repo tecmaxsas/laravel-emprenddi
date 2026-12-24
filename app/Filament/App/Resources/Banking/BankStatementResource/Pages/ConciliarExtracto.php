@@ -150,7 +150,13 @@ class ConciliarExtracto extends Page implements HasTable
             ->query(fn () => BankStatementLine::query()
                 ->where('bank_statement_id', $this->extracto()->id)
                 ->with(['journalLine.entry']))
-            ->defaultSort('date')
+            // `date` es una fecha sin hora: sin desempate, dentro del mismo día
+            // PostgreSQL devuelve las filas en el orden que quiera y el extracto
+            // sale revuelto. El `id` las deja en el orden en que venían en el
+            // archivo del banco, que es como el cliente las lee en su PDF.
+            ->defaultSort(fn (Builder $query) => $query
+                ->orderBy('date')
+                ->orderBy('id'))
             ->defaultPaginationPageOption(50)
             ->columns([
                 Tables\Columns\TextColumn::make('date')->label('Fecha')->date('Y-m-d')->sortable(),
