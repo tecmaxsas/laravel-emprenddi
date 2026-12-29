@@ -31,7 +31,7 @@ class HiddenCompanyTest extends TestCase
     {
         parent::setUp();
 
-        $this->superAdmin = User::query()->where('is_super_admin', true)->first();
+        $this->superAdmin = User::query()->where('is_super_admin', true)->orderBy('id')->first();
 
         if (! $this->superAdmin) {
             $this->markTestSkipped('Sin superadmin en dev.');

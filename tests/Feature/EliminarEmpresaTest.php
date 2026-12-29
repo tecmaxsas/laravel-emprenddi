@@ -53,7 +53,7 @@ class EliminarEmpresaTest extends TestCase
     {
         parent::setUp();
 
-        $this->superAdmin = User::query()->where('is_super_admin', true)->firstOrFail();
+        $this->superAdmin = User::query()->where('is_super_admin', true)->orderBy('id')->firstOrFail();
 
         $this->montaUnSalonDeBillar($this->limpiar);
 

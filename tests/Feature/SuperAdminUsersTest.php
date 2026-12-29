@@ -40,7 +40,7 @@ class SuperAdminUsersTest extends TestCase
     {
         parent::setUp();
 
-        $this->superAdmin = User::query()->where('is_super_admin', true)->firstOrFail();
+        $this->superAdmin = User::query()->where('is_super_admin', true)->orderBy('id')->firstOrFail();
         $this->actingAs($this->superAdmin);
 
         $this->company = Company::withoutGlobalScopes()->whereHas('users')->firstOrFail();

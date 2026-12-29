@@ -25,7 +25,7 @@ class ChartOfAccountsLeavesTest extends TestCase
     {
         parent::setUp();
 
-        $this->companyId = (int) User::query()->whereNotNull('company_id')->firstOrFail()->company_id;
+        $this->companyId = (int) User::query()->whereNotNull('company_id')->orderBy('id')->firstOrFail()->company_id;
     }
 
     /** @return Builder<Account> */

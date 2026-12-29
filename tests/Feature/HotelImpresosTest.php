@@ -104,6 +104,7 @@ class HotelImpresosTest extends TestCase
         $otro = User::query()
             ->whereNotNull('company_id')
             ->where('company_id', '!=', $this->empresa->id)
+            ->orderBy('id')
             ->first();
 
         if (! $otro) {

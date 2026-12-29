@@ -37,7 +37,7 @@ class PayrollHabilitationTest extends TestCase
     {
         parent::setUp();
 
-        $user = User::query()->whereNotNull('company_id')->firstOrFail();
+        $user = User::query()->whereNotNull('company_id')->orderBy('id')->firstOrFail();
         $this->companyId = (int) $user->company_id;
         $this->company = Company::findOrFail($this->companyId);
         $this->actingAs($user);

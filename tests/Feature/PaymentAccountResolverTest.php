@@ -38,7 +38,7 @@ class PaymentAccountResolverTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->user = User::query()->whereNotNull('company_id')->first();
+        $this->user = User::query()->whereNotNull('company_id')->orderBy('id')->first();
         $this->company = Company::find($this->user->company_id);
         $this->orig = $this->company->active_modules ?? [];
         $this->actingAs($this->user);
