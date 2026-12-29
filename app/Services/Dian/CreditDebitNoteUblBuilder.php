@@ -15,6 +15,7 @@ use App\Support\DianDvCalculator;
  *   - billing_reference: SIEMPRE obligatorio, apunta a la factura original
  *   - reason: code DIAN del motivo
  *   - credit_note_lines / debit_note_lines en vez de invoice_lines
+ *   - la ND lleva requested_monetary_totals en vez de legal_monetary_totals
  */
 class CreditDebitNoteUblBuilder
 {
@@ -47,8 +48,18 @@ class CreditDebitNoteUblBuilder
 
             'customer' => $this->buildCustomer($note->customer),
             'tax_totals' => $this->buildTaxTotals($note),
-            'legal_monetary_totals' => $this->buildLegalMonetaryTotals($note),
+            // Mismo bloque con otro nombre: así lo pide UBL en la nota débito,
+            // y sin él el proveedor la devuelve sin llevarla a la DIAN.
+            ($note->isCredit() ? 'legal_monetary_totals' : 'requested_monetary_totals') => $this->buildLegalMonetaryTotals($note),
         ];
+
+        // El proveedor no lee `discrepancy_response`: lo ignora sin avisar y el
+        // motivo no sale en el XML. Estos son los campos que sí valida.
+        if (! $note->isCredit()) {
+            unset($document['discrepancy_response']);
+            $document['discrepancyresponsecode'] = (int) $note->reason_code;
+            $document['discrepancyresponsedescription'] = $note->reason_description ?: $note->reasonLabel();
+        }
 
         // Resolución (si tiene)
         if ($note->dianResolution?->resolution_number) {

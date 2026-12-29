@@ -45,6 +45,17 @@ class CreditDebitNoteSender
             ));
         }
 
+        // Las notas débito tienen su propia resolución, distinta de la de
+        // crédito. Sin ella el proveedor contesta «La resolución no está
+        // configurada» y no dice cuál falta ni dónde se carga.
+        if (! $note->isCredit() && ! $note->dian_resolution_id) {
+            throw new RuntimeException(
+                'Esta nota débito no tiene resolución DIAN. Carga una de tipo «Nota Débito» en '
+                .'Configuración → DIAN → Resoluciones (no hay que asignarla a ninguna sede), usa '
+                .'«Asignar resolución DIAN» en la nota y vuelve a enviarla.'
+            );
+        }
+
         $payload = $this->builder->build($note);
 
         $note->update([
