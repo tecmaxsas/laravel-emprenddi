@@ -37,8 +37,10 @@ class PaymentsRelationManager extends RelationManager
 
     public function form(Form $form): Form
     {
-        // El form de detalle (cuando se ve un pago individual) usa el mismo schema
-        return $form->columns(2)->schema($this->paymentFormSchema());
+        // El form de detalle (cuando se ve un pago individual) usa el mismo schema.
+        // Una sola columna cuando no hay ancho: en un celular, dos columnas
+        // dejan el valor del pago en una caja donde la cifra no se lee entera.
+        return $form->columns(['default' => 1, 'sm' => 2])->schema($this->paymentFormSchema());
     }
 
     /**

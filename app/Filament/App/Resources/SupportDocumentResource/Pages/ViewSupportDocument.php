@@ -65,7 +65,7 @@ class ViewSupportDocument extends ViewRecord
     {
         return $infolist->schema([
             Infolists\Components\Section::make('Cabecera')
-                ->columns(4)
+                ->columns(['default' => 1, 'sm' => 2, 'xl' => 4])
                 ->schema([
                     Infolists\Components\TextEntry::make('full_number')
                         ->label('Número')
@@ -92,23 +92,34 @@ class ViewSupportDocument extends ViewRecord
                         ->schema([
                             Infolists\Components\TextEntry::make('product.code')
                                 ->label('SKU')->fontFamily('mono')
-                                ->placeholder('—')->columnSpan(2),
-                            Infolists\Components\TextEntry::make('description')->label('Descripción')->columnSpan(4),
-                            Infolists\Components\TextEntry::make('quantity')->label('Cant.')->numeric(decimalPlaces: 2)->columnSpan(1),
-                            Infolists\Components\TextEntry::make('unit_cost')->label('Costo unit.')->money('COP')->columnSpan(2),
-                            Infolists\Components\TextEntry::make('tax.code')->label('Imp.')->placeholder('—')->columnSpan(1),
-                            Infolists\Components\TextEntry::make('total')->label('Total')->money('COP')->weight('semibold')->columnSpan(2),
+                                ->placeholder('—')
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
+                            Infolists\Components\TextEntry::make('description')
+                                ->label('Descripción')
+                                ->columnSpan(['default' => 1, 'md' => 4, 'xl' => 4]),
+                            Infolists\Components\TextEntry::make('quantity')
+                                ->label('Cant.')->numeric(decimalPlaces: 2)
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 1]),
+                            Infolists\Components\TextEntry::make('unit_cost')
+                                ->label('Costo unit.')->money('COP')
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
+                            Infolists\Components\TextEntry::make('tax.code')
+                                ->label('Imp.')->placeholder('—')
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 1]),
+                            Infolists\Components\TextEntry::make('total')
+                                ->label('Total')->money('COP')->weight('semibold')
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
                         ])
-                        ->columns(12),
+                        ->columns(['default' => 1, 'md' => 6, 'xl' => 12]),
                 ]),
 
             Infolists\Components\Section::make('Totales')
-                ->columns(5)
+                ->columns(['default' => 2, 'xl' => 5])
                 ->schema([
                     Infolists\Components\TextEntry::make('subtotal')->label('Subtotal')->money('COP'),
                     Infolists\Components\TextEntry::make('discount_total')->label('Descuento')->money('COP'),
                     Infolists\Components\TextEntry::make('tax_total')->label('IVA')->money('COP'),
-                    Infolists\Components\TextEntry::make('total')->label('TOTAL')->money('COP')->weight('bold'),
+                    Infolists\Components\TextEntry::make('total')->label('TOTAL')->money('COP')->weight('bold')->size('lg'),
                     Infolists\Components\TextEntry::make('payment_status')
                         ->label('Estado pago')
                         ->formatStateUsing(fn (string $state) => PurchaseInvoice::PAYMENT_STATUSES[$state] ?? $state)
@@ -120,7 +131,7 @@ class ViewSupportDocument extends ViewRecord
                 ]),
 
             Infolists\Components\Section::make('Pagado / Saldo')
-                ->columns(2)
+                ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     Infolists\Components\TextEntry::make('paid_amount')->label('Pagado')->money('COP')->weight('semibold'),
                     Infolists\Components\TextEntry::make('balance')

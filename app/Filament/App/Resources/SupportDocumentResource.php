@@ -10,12 +10,15 @@ use App\Models\Product;
 use App\Models\PurchaseInvoice;
 use App\Models\Tax;
 use App\Models\ThirdParty;
+use App\Support\ProductOptions;
+use App\Support\TaxOptions;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 
 /**
  * Documento Soporte en adquisiciones. Comparte la tabla y la lógica
@@ -58,7 +61,11 @@ class SupportDocumentResource extends Resource
         return $form->schema([
             Forms\Components\Section::make('Cabecera')
                 ->description('El documento soporte lo emite la empresa al comprar a un proveedor no obligado a facturar electrónicamente.')
-                ->columns(4)
+                // En un celular o una tablet angosta cada campo ocupa su
+                // propio renglón. Repartir cuatro columnas en una pantalla de
+                // 600 px deja cajas de 120 px donde un valor en pesos no cabe,
+                // que es justo lo que se quejaban los clientes.
+                ->columns(['default' => 1, 'sm' => 2, 'xl' => 4])
                 ->schema([
                     Forms\Components\TextInput::make('prefix')
                         ->label('Prefijo')
@@ -69,10 +76,10 @@ class SupportDocumentResource extends Resource
                     Forms\Components\TextInput::make('number')
                         ->label('Número')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->disabled()
                         ->dehydrated()
-                        ->placeholder('Auto al guardar')
-                        ->columnSpan(3),
+                        ->placeholder('Auto al guardar'),
 
                     Forms\Components\Select::make('third_party_id')
                         ->label('Proveedor (no obligado a facturar)')
@@ -123,6 +130,7 @@ class SupportDocumentResource extends Resource
                     Forms\Components\TextInput::make('payment_terms_days')
                         ->label('Plazo pago (días)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->default(0)
                         ->live(onBlur: true)
@@ -153,108 +161,114 @@ class SupportDocumentResource extends Resource
                                 ->label('Producto / servicio')
                                 ->searchable()
                                 ->live()
-                                ->getSearchResultsUsing(fn (string $search) => Product::query()
-                                    ->where('company_id', auth()->user()?->company_id)
-                                    ->where('active', true)
-                                    ->where('is_purchasable', true)
-                                    ->where('type', '!=', 'variable')
-                                    ->where(function ($q) use ($search) {
-                                        $q->where('code', 'ilike', "%{$search}%")
-                                          ->orWhere('name', 'ilike', "%{$search}%")
-                                          ->orWhere('barcode', 'ilike', "%{$search}%");
-                                    })
-                                    ->orderBy('name')
-                                    ->limit(30)
-                                    ->get()
-                                    ->mapWithKeys(fn (Product $p) => [$p->id => "{$p->code} — {$p->name}"])
-                                    ->all())
-                                ->getOptionLabelUsing(fn ($value) => Product::find($value)
-                                    ? Product::find($value)->code.' — '.Product::find($value)->name
-                                    : null)
+                                // Precargado: al abrirlo ya hay productos, no
+                                // un cajón vacío que exige saber el nombre.
+                                ->options(fn () => ProductOptions::initial('purchase'))
+                                ->getSearchResultsUsing(fn (string $search) => ProductOptions::search('purchase', $search))
+                                ->getOptionLabelUsing(fn ($value) => ProductOptions::label($value))
                                 ->afterStateUpdated(function ($state, Forms\Set $set) {
-                                    if (! $state) return;
+                                    if (! $state) {
+                                        return;
+                                    }
                                     $product = Product::find($state);
-                                    if (! $product) return;
+                                    if (! $product) {
+                                        return;
+                                    }
                                     $set('description', $product->name);
                                     $set('unit_cost', (float) $product->default_purchase_price);
                                     $set('tax_id', $product->default_purchase_tax_id);
                                 })
-                                ->columnSpan(4),
+                                ->columnSpan(['default' => 1, 'md' => 6, 'xl' => 5]),
 
                             Forms\Components\TextInput::make('description')
                                 ->label('Descripción')
                                 ->required()
                                 ->maxLength(250)
-                                ->columnSpan(4),
+                                ->columnSpan(['default' => 1, 'md' => 6, 'xl' => 7]),
 
                             Forms\Components\TextInput::make('quantity')
                                 ->label('Cant.')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->default(1)
                                 ->required()
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
-                                ->columnSpan(1),
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
 
                             Forms\Components\TextInput::make('unit_cost')
                                 ->label('Costo unit.')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->prefix('$')
                                 ->default(0)
                                 ->required()
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
-                                ->columnSpan(2),
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 3]),
 
                             Forms\Components\TextInput::make('discount_percentage')
                                 ->label('Desc. %')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->maxValue(100)
                                 ->default(0)
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
-                                ->columnSpan(1),
+                                ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
 
                             Forms\Components\Select::make('tax_id')
                                 ->label('Impuesto')
                                 ->live()
                                 ->searchable()
-                                ->getSearchResultsUsing(fn (string $search) => Tax::query()
-                                    ->where('company_id', auth()->user()?->company_id)
-                                    ->where('is_active', true)
-                                    ->whereIn('applies_to', ['purchase', 'both'])
-                                    ->where(function ($q) use ($search) {
-                                        $q->where('code', 'ilike', "%{$search}%")
-                                          ->orWhere('name', 'ilike', "%{$search}%");
-                                    })
-                                    ->limit(20)
-                                    ->get()
-                                    ->mapWithKeys(fn (Tax $t) => [$t->id => "{$t->code} ({$t->rate}%)"])
-                                    ->all())
-                                ->getOptionLabelUsing(fn ($value) => Tax::find($value)
-                                    ? Tax::find($value)->code.' ('.Tax::find($value)->rate.'%)'
+                                // Son pocos por empresa: se cargan todos.
+                                ->options(fn () => TaxOptions::taxes('purchase'))
+                                ->getOptionLabelUsing(fn ($value) => ($t = Tax::find($value))
+                                    ? TaxOptions::shortLabel($t)
                                     : null)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
-                                ->columnSpan(2),
+                                ->columnSpan(['default' => 1, 'md' => 3, 'xl' => 3]),
 
                             Forms\Components\TextInput::make('total')
                                 ->label('Total')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->prefix('$')
                                 ->disabled()
                                 ->dehydrated()
                                 ->default(0)
-                                ->columnSpan(2),
+                                ->columnSpan(['default' => 1, 'md' => 3, 'xl' => 2]),
+
+                            // El desglose de la línea, en letra legible y con
+                            // separador de miles.
+                            //
+                            // El campo «Total» va sin formato porque es un
+                            // input numérico, y «1500000» no se lee: hay que
+                            // contar los ceros para saber si son un millón y
+                            // medio o quince. Esta línea es la que responde a
+                            // «no sé si quedó bien»: muestra de dónde sale el
+                            // total, cifra por cifra.
+                            Forms\Components\Placeholder::make('line_breakdown')
+                                ->label('')
+                                ->content(fn (Forms\Get $get) => self::lineBreakdown($get))
+                                ->visible(fn (Forms\Get $get) => (float) ($get('quantity') ?? 0) > 0
+                                    && (float) ($get('unit_cost') ?? 0) > 0)
+                                ->columnSpanFull(),
 
                             Forms\Components\Hidden::make('subtotal')->default(0),
                             Forms\Components\Hidden::make('discount_amount')->default(0),
                             Forms\Components\Hidden::make('tax_rate')->default(0),
                             Forms\Components\Hidden::make('tax_amount')->default(0),
                         ])
-                        ->columns(16)
+                        // Misma rejilla que las facturas de compra: un renglón
+                        // por campo en el celular, seis columnas en tablet y
+                        // doce en escritorio. Antes eran 16 columnas fijas, así
+                        // que «Cant.» y «Desc. %» quedaban en 1/16 del ancho
+                        // —unos 60 px— y el costo unitario en 1/8.
+                        ->columns(['default' => 1, 'md' => 6, 'xl' => 12])
                         ->minItems(1)
                         ->defaultItems(1)
                         ->live()
@@ -264,24 +278,26 @@ class SupportDocumentResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Totales')
-                ->columns(4)
+                ->columns(['default' => 2, 'xl' => 4])
                 ->schema([
                     Forms\Components\Placeholder::make('subtotal_display')
                         ->label('Subtotal')
-                        ->content(fn (Forms\Get $get) => '$ '.number_format(
-                            collect($get('lines') ?? [])->sum(fn ($l) => (float) ($l['subtotal'] ?? 0)), 2)),
+                        ->content(fn (Forms\Get $get) => self::cifra(self::sumaDeLineas($get, 'subtotal'))),
                     Forms\Components\Placeholder::make('discount_display')
                         ->label('Descuento')
-                        ->content(fn (Forms\Get $get) => '$ '.number_format(
-                            collect($get('lines') ?? [])->sum(fn ($l) => (float) ($l['discount_amount'] ?? 0)), 2)),
+                        ->content(fn (Forms\Get $get) => self::cifra(self::sumaDeLineas($get, 'discount_amount'))),
                     Forms\Components\Placeholder::make('tax_display')
                         ->label('IVA')
-                        ->content(fn (Forms\Get $get) => '$ '.number_format(
-                            collect($get('lines') ?? [])->sum(fn ($l) => (float) ($l['tax_amount'] ?? 0)), 2)),
+                        ->content(fn (Forms\Get $get) => self::cifra(self::sumaDeLineas($get, 'tax_amount'))),
+
+                    // El total va más grande que los otros tres. Es la cifra
+                    // que el usuario compara contra el papel del proveedor
+                    // antes de guardar, y la que decide si el documento quedó
+                    // bien: no debería costar encontrarla.
                     Forms\Components\Placeholder::make('total_display')
                         ->label('TOTAL')
-                        ->content(fn (Forms\Get $get) => '$ '.number_format(
-                            collect($get('lines') ?? [])->sum(fn ($l) => (float) ($l['total'] ?? 0)), 2)),
+                        ->content(fn (Forms\Get $get) => self::cifra(
+                            self::sumaDeLineas($get, 'total'), destacada: true)),
                 ]),
 
             Forms\Components\Textarea::make('notes')
@@ -292,34 +308,137 @@ class SupportDocumentResource extends Resource
     }
 
     /**
+     * La aritmética de una línea, sin formulario de por medio.
+     *
+     * Vive aparte porque la necesitan dos sitios —los campos ocultos que se
+     * guardan y el desglose que se le muestra al usuario— y tener la fórmula
+     * dos veces es como quedan desalineados: se corrige una y la otra sigue
+     * mostrando otra cifra. Siendo esto lo que el usuario compara contra el
+     * papel del proveedor, los dos números tienen que salir del mismo cálculo.
+     *
+     * @return array{subtotal: float, discount: float, taxable: float, tax_rate: float, tax: float, total: float}
+     */
+    public static function desglose(
+        float $cantidad,
+        float $costoUnitario,
+        float $descuentoPct = 0,
+        float $tarifaImpuesto = 0,
+    ): array {
+        $subtotal = round($cantidad * $costoUnitario, 2);
+        $descuento = round($subtotal * ($descuentoPct / 100), 2);
+        $gravable = round($subtotal - $descuento, 2);
+        $impuesto = round($gravable * ($tarifaImpuesto / 100), 2);
+
+        return [
+            'subtotal' => $subtotal,
+            'discount' => $descuento,
+            'taxable' => $gravable,
+            'tax_rate' => $tarifaImpuesto,
+            'tax' => $impuesto,
+            'total' => round($gravable + $impuesto, 2),
+        ];
+    }
+
+    /**
      * Recalcula los campos derivados de una línea (subtotal, descuento,
      * tax_amount, total) — misma fórmula que las facturas de compra.
      */
     protected static function recomputeLine(Forms\Set $set, Forms\Get $get): void
     {
-        $qty = (float) ($get('quantity') ?? 0);
-        $unitCost = (float) ($get('unit_cost') ?? 0);
-        $discountPct = (float) ($get('discount_percentage') ?? 0);
+        $d = self::desgloseDe($get);
 
-        $subtotal = round($qty * $unitCost, 2);
-        $discountAmount = round($subtotal * ($discountPct / 100), 2);
-        $taxable = $subtotal - $discountAmount;
+        $set('subtotal', $d['subtotal']);
+        $set('discount_amount', $d['discount']);
+        $set('tax_rate', $d['tax_rate']);
+        $set('tax_amount', $d['tax']);
+        $set('total', $d['total']);
+    }
 
-        $taxRate = 0;
-        $taxAmount = 0;
-        if ($taxId = $get('tax_id')) {
-            $tax = Tax::find($taxId);
-            if ($tax) {
-                $taxRate = (float) $tax->rate;
-                $taxAmount = round($taxable * ($taxRate / 100), 2);
-            }
+    /**
+     * El desglose de la línea que se está editando.
+     *
+     * @return array{subtotal: float, discount: float, taxable: float, tax_rate: float, tax: float, total: float}
+     */
+    protected static function desgloseDe(Forms\Get $get): array
+    {
+        $tarifa = 0.0;
+        if (($taxId = $get('tax_id')) && ($tax = Tax::find($taxId))) {
+            $tarifa = (float) $tax->rate;
         }
 
-        $set('subtotal', $subtotal);
-        $set('discount_amount', $discountAmount);
-        $set('tax_rate', $taxRate);
-        $set('tax_amount', $taxAmount);
-        $set('total', $taxable + $taxAmount);
+        return self::desglose(
+            (float) ($get('quantity') ?? 0),
+            (float) ($get('unit_cost') ?? 0),
+            (float) ($get('discount_percentage') ?? 0),
+            $tarifa,
+        );
+    }
+
+    /**
+     * El desglose legible de una línea: de dónde sale su total.
+     *
+     * Se recalcula en vez de leer los campos ocultos porque esos solo se
+     * escriben cuando un campo pierde el foco. Mientras se teclea, leerlos
+     * mostraría el desglose de la cifra anterior —peor que no mostrar nada,
+     * porque invita a confiar en un número que ya no corresponde.
+     */
+    protected static function lineBreakdown(Forms\Get $get): HtmlString
+    {
+        $d = self::desgloseDe($get);
+
+        $partes = ['Base '.self::pesos($d['subtotal'])];
+
+        if ($d['discount'] > 0) {
+            $partes[] = '− Desc. '.self::pesos($d['discount']);
+        }
+
+        if ($d['tax'] > 0) {
+            $partes[] = '+ Imp. '.self::porcentaje($d['tax_rate']).' '.self::pesos($d['tax']);
+        }
+
+        return new HtmlString(
+            '<span class="text-sm text-gray-500 dark:text-gray-400">'
+            .e(implode('   ', $partes))
+            .' &nbsp;=&nbsp; </span><span class="text-base font-semibold text-gray-950 dark:text-white">'
+            .e(self::pesos($d['total']))
+            .'</span>'
+        );
+    }
+
+    /** «19 %», «3,5 %» — sin los ceros que no dicen nada. */
+    protected static function porcentaje(float $tarifa): string
+    {
+        $texto = rtrim(rtrim(number_format($tarifa, 2, ',', '.'), '0'), ',');
+
+        return ($texto === '' ? '0' : $texto).' %';
+    }
+
+    /**
+     * Pesos como se escriben en Colombia: miles con punto, decimales con coma.
+     *
+     * `number_format($v, 2)` deja «1,500,000.00», que un usuario colombiano
+     * lee mal de un vistazo —el punto es el separador de miles aquí—.
+     */
+    protected static function pesos(float $valor): string
+    {
+        return '$ '.number_format($valor, 2, ',', '.');
+    }
+
+    /** Suma un campo de todas las líneas del documento. */
+    protected static function sumaDeLineas(Forms\Get $get, string $campo): float
+    {
+        return round(collect($get('lines') ?? [])
+            ->sum(fn ($linea) => (float) ($linea[$campo] ?? 0)), 2);
+    }
+
+    /** Una cifra de los totales. La destacada va más grande y en negrita. */
+    protected static function cifra(float $valor, bool $destacada = false): HtmlString
+    {
+        $clases = $destacada
+            ? 'text-xl font-bold text-gray-950 dark:text-white'
+            : 'text-base text-gray-950 dark:text-white';
+
+        return new HtmlString('<span class="'.$clases.'">'.e(self::pesos($valor)).'</span>');
     }
 
     public static function table(Table $table): Table
