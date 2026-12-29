@@ -8,12 +8,18 @@ use App\Jobs\ExtraerDocumentosDian;
 use App\Models\Account;
 use App\Models\Dian\CompanyConfig;
 use App\Models\Dian\ReceivedDocument;
+use App\Models\JournalEntry;
 use App\Models\Product;
+use App\Models\PurchaseInvoice;
 use App\Models\Tax;
 use App\Services\Dian\RadianEvents;
 use App\Services\Dian\RadianEventSender;
 use App\Services\Dian\ReceivedDocumentCausation;
 use App\Services\Dian\ReceivedDocumentImporter;
+use App\Services\Purchases\PurchaseInvoiceEngine;
+use App\Support\CashSessionGate;
+use App\Support\PaymentAccountResolver;
+use App\Support\PaymentMethodOptions;
 use App\Support\TaxOptions;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -80,6 +86,7 @@ class ReceivedDocumentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->with('purchaseInvoice'))
             ->defaultSort('issue_date', 'desc')
             ->defaultPaginationPageOption(50)
             ->emptyStateHeading('Todavía no has traído nada de la DIAN')
@@ -112,6 +119,12 @@ class ReceivedDocumentResource extends Resource
                         ReceivedDocument::STATUS_CAUSADA => 'success',
                         ReceivedDocument::STATUS_IGNORADA => 'gray',
                         default => 'warning',
+                    })
+                    ->description(fn (ReceivedDocument $r) => match ($r->purchaseInvoice?->status) {
+                        PurchaseInvoice::STATUS_DRAFT => 'Falta contabilizar',
+                        PurchaseInvoice::STATUS_POSTED => 'Contabilizada',
+                        PurchaseInvoice::STATUS_CANCELLED => 'Compra anulada',
+                        default => null,
                     }),
 
                 // Si las líneas no suman lo que dice la cabecera, causarlo
@@ -156,7 +169,6 @@ class ReceivedDocumentResource extends Resource
             ->actions([
                 static::verDetalleAction(),
                 static::causarAction(),
-                static::emparejarAction(),
                 static::radianAction(),
                 static::ignorarAction(),
             ]);
@@ -250,195 +262,308 @@ class ReceivedDocumentResource extends Resource
             ));
     }
 
+    /**
+     * Causar, emparejar, contabilizar y pagar en una sola ventana.
+     *
+     * Eran cuatro pasos en dos pantallas: causar, volver a la fila a
+     * emparejar, buscar la factura en Compras y contabilizarla allá. Quien
+     * causa ya tiene todo lo que hace falta para terminar.
+     *
+     * Lo emparejado antes con ese proveedor viene puesto, así que desde la
+     * segunda factura es abrir y confirmar. «Guardar borrador» queda para
+     * quien todavía no sabe a dónde va un renglón.
+     */
     protected static function causarAction(): Tables\Actions\Action
     {
         return Tables\Actions\Action::make('causar')
-            ->label('Causar')
+            ->label(fn (ReceivedDocument $r) => $r->estaCausada() ? 'Contabilizar' : 'Causar')
             ->icon('heroicon-o-document-plus')
             ->color('success')
-            ->visible(fn (ReceivedDocument $r) => $r->status === ReceivedDocument::STATUS_PENDING
+            ->visible(fn (ReceivedDocument $r) => auth()->user()?->can('purchases.create')
                 && ! ReceivedDocumentImporter::esNotaCredito($r)
                 && ! ReceivedDocumentImporter::sinDetalle($r)
-                && auth()->user()?->can('purchases.create'))
+                && ($r->status === ReceivedDocument::STATUS_PENDING
+                    || $r->purchaseInvoice?->status === PurchaseInvoice::STATUS_DRAFT))
             ->modalHeading(fn (ReceivedDocument $r) => 'Causar '.$r->etiqueta())
-            ->modalDescription(function (ReceivedDocument $r) {
-                $base = 'Se crea una factura de compra EN BORRADOR con los renglones de este documento. '
-                    .'No se contabiliza ni mueve inventario: eso lo decides tú después.';
+            ->modalDescription(fn (ReceivedDocument $r) => sprintf(
+                '%s · Total $ %s · %s',
+                $r->issue_date?->format('Y-m-d') ?? 'Sin fecha',
+                number_format((float) $r->total, 2, ',', '.'),
+                static::esDeContado($r) ? 'De contado' : 'A crédito',
+            ))
+            ->modalWidth('5xl')
+            ->fillForm(function (ReceivedDocument $r): array {
+                $causacion = app(ReceivedDocumentCausation::class);
+                $destinos = $causacion->destinosConocidos($r);
 
-                return app(ReceivedDocumentImporter::class)->cuadra($r)
-                    ? $base
-                    : '⚠️ Las líneas de este documento NO suman el subtotal de la cabecera. '
-                        .'Revisa el detalle antes de causarlo. '.$base;
+                return [
+                    'lineas' => collect(app(ReceivedDocumentImporter::class)->lineasNormalizadas($r))
+                        ->groupBy('codigo')
+                        ->map(fn ($grupo) => [
+                            'codigo' => $grupo[0]['codigo'],
+                            'descripcion' => $grupo[0]['descripcion'],
+                            'cantidad' => $grupo->sum('cantidad'),
+                            'base' => $grupo->sum('base'),
+                            'costo' => $grupo[0]['costo_unitario'],
+                            'tasa_iva' => $grupo[0]['tasa_iva'],
+                            'product_id' => $destinos[$grupo[0]['codigo']]['product_id'] ?? null,
+                            'account_id' => $destinos[$grupo[0]['codigo']]['account_id'] ?? null,
+                        ])
+                        ->values()
+                        ->all(),
+                    'cuenta_para_todo' => null,
+                    'due_date' => $r->purchaseInvoice?->due_date?->toDateString() ?? $causacion->vencimientoDe($r),
+                    'pagar_ahora' => false,
+                    'amount' => (float) $r->total,
+                    'date' => now()->toDateString(),
+                    'payment_method' => 'cash',
+                    'reference' => null,
+                ];
             })
-            ->modalSubmitActionLabel('Causar en borrador')
-            ->action(function (ReceivedDocument $r) {
-                try {
-                    $resultado = app(ReceivedDocumentCausation::class)->causar($r);
-                } catch (\Throwable $e) {
-                    Notification::make()->danger()
-                        ->title('No se pudo causar')->body($e->getMessage())->persistent()->send();
+            ->form(fn (ReceivedDocument $r) => [
+                Forms\Components\Placeholder::make('avisos')
+                    ->hiddenLabel()
+                    ->visible(static::avisosAlCausar($r) !== [])
+                    ->content(new HtmlString(implode('<br>', array_map('e', static::avisosAlCausar($r))))),
 
-                    return;
-                }
-
-                $sinResolver = $resultado['sin_resolver'];
-
-                Notification::make()
-                    ->title('Factura de compra creada en borrador')
-                    ->body($sinResolver > 0
-                        ? "Quedan {$sinResolver} renglón(es) sin emparejar. Usa «Emparejar» para decir qué producto "
-                            .'o qué cuenta es cada uno; hasta entonces no se puede contabilizar.'
-                        : 'Todos los renglones quedaron emparejados: ya se puede contabilizar.')
-                    ->{$sinResolver > 0 ? 'warning' : 'success'}()
-                    ->persistent()
-                    ->send();
-            });
-    }
-
-    /**
-     * Emparejar los códigos del proveedor con el catálogo propio.
-     *
-     * Lo que se elige aquí se aprende para ese proveedor y se aplica además
-     * a la factura que ya se causó: si solo valiera para la próxima, habría
-     * que emparejar y encima corregir a mano la que se está mirando.
-     */
-    protected static function emparejarAction(): Tables\Actions\Action
-    {
-        return Tables\Actions\Action::make('emparejar')
-            ->label('Emparejar')
-            ->icon('heroicon-o-link')
-            ->color('warning')
-            ->visible(fn (ReceivedDocument $r) => $r->estaCausada()
-                && auth()->user()?->can('purchases.create'))
-            ->modalHeading(fn (ReceivedDocument $r) => 'Emparejar los renglones de '.$r->etiqueta())
-            ->modalDescription('Dile al sistema qué es cada código del proveedor. Lo que elijas se recuerda: '
-                .'la próxima factura de este proveedor se causa sola.')
-            ->modalWidth('4xl')
-            ->fillForm(fn (ReceivedDocument $r) => [
-                'lineas' => collect(app(ReceivedDocumentImporter::class)->lineasNormalizadas($r))
-                    ->map(fn (array $l) => [
-                        'codigo' => $l['codigo'],
-                        'descripcion' => $l['descripcion'],
-                        'costo' => $l['costo_unitario'],
-                        'tasa_iva' => $l['tasa_iva'],
-                        'product_id' => null,
-                        'account_id' => null,
-                    ])
-                    ->unique('codigo')
-                    ->values()
-                    ->all(),
-            ])
-            ->form([
                 Forms\Components\Repeater::make('lineas')
-                    ->label('')
+                    ->label('¿Qué es cada renglón?')
+                    ->helperText('Elige un producto si entra al inventario, o una cuenta si es un gasto. '
+                        .'Se recuerda para las próximas facturas de este proveedor.')
                     ->addable(false)->deletable(false)->reorderable(false)
                     ->columns(2)
-                    ->itemLabel(fn (array $state) => trim(($state['codigo'] ?? '').' — '.($state['descripcion'] ?? '')))
+                    ->itemLabel(fn (array $state) => sprintf(
+                        '%s · %s × $ %s = $ %s',
+                        trim(($state['codigo'] ?? '') === ($state['descripcion'] ?? '')
+                            ? (string) $state['descripcion']
+                            : ($state['codigo'] ?? '').' — '.($state['descripcion'] ?? '')),
+                        rtrim(rtrim(number_format((float) ($state['cantidad'] ?? 0), 3, ',', '.'), '0'), ','),
+                        number_format((float) ($state['costo'] ?? 0), 2, ',', '.'),
+                        number_format((float) ($state['base'] ?? 0), 2, ',', '.'),
+                    ))
                     ->schema([
                         Forms\Components\Hidden::make('codigo'),
                         Forms\Components\Hidden::make('descripcion'),
+                        Forms\Components\Hidden::make('cantidad'),
+                        Forms\Components\Hidden::make('base'),
                         Forms\Components\Hidden::make('costo'),
                         Forms\Components\Hidden::make('tasa_iva'),
+                        static::selectorDeProducto(),
+                        static::selectorDeCuenta('account_id', 'O cuenta de gasto')
+                            ->afterStateUpdated(fn ($state, Forms\Set $set) => $state ? $set('product_id', null) : null),
+                    ]),
 
-                        Forms\Components\Select::make('product_id')
-                            ->label('Producto del catálogo')
-                            ->placeholder('Elegir producto')
-                            ->searchable()
-                            ->getSearchResultsUsing(fn (string $search) => Product::query()
-                                ->where('company_id', auth()->user()?->company_id)
-                                ->where(fn ($q) => $q->where('name', 'ilike', "%{$search}%")
-                                    ->orWhere('code', 'ilike', "%{$search}%"))
-                                ->limit(20)->get()
-                                ->mapWithKeys(fn (Product $p) => [$p->id => trim($p->code.' — '.$p->name, ' —')])
-                                ->all())
-                            ->getOptionLabelUsing(function ($value) {
-                                $p = Product::query()
-                                    ->where('company_id', auth()->user()?->company_id)->find($value);
+                // Una factura de treinta renglones de aseo va toda a la misma
+                // cuenta: elegirla treinta veces no es emparejar, es castigo.
+                static::selectorDeCuenta('cuenta_para_todo', 'Cuenta de gasto para los renglones que queden sin elegir')
+                    ->visible(count($r->lineas()) > 1),
 
-                                return $p ? trim($p->code.' — '.$p->name, ' —') : null;
-                            })
-                            ->noSearchResultsMessage('No está en tu catálogo. Créalo con el botón +.')
-                            // Un producto que no existe no puede obligar a
-                            // abandonar el emparejamiento para ir a crearlo.
-                            ->createOptionForm(static::formularioDeProductoNuevo())
-                            ->createOptionUsing(fn (array $data): int => static::crearProducto($data))
-                            ->createOptionModalHeading('Nuevo producto')
-                            ->createOptionAction(fn (Forms\Components\Actions\Action $action) => $action
-                                ->tooltip('Crear un producto nuevo')
-                                ->visible(fn () => (bool) auth()->user()?->can('products.manage'))
-                                ->fillForm(fn (Forms\Get $get): array => static::datosDelRenglon(
-                                    (string) $get('codigo'),
-                                    (string) $get('descripcion'),
-                                    (float) $get('costo'),
-                                    (float) $get('tasa_iva'),
-                                )))
-                            ->helperText('Para lo que entra al inventario. Si no existe, créalo con el botón +.'),
+                Forms\Components\Grid::make(2)->schema([
+                    Forms\Components\DatePicker::make('due_date')
+                        ->label('Vence')
+                        ->native(false),
 
-                        Forms\Components\Select::make('account_id')
-                            ->label('O cuenta de gasto')
-                            ->placeholder('Elegir cuenta')
-                            ->searchable()
-                            ->getSearchResultsUsing(fn (string $search) => Account::query()
-                                ->where('company_id', auth()->user()?->company_id)
-                                ->where('accepts_movements', true)->where('active', true)
-                                ->where(fn ($q) => $q->where('name', 'ilike', "%{$search}%")
-                                    ->orWhere('code', 'like', "{$search}%"))
-                                ->limit(20)->get()
-                                ->mapWithKeys(fn (Account $a) => [$a->id => $a->code.' — '.$a->name])
-                                ->all())
-                            ->getOptionLabelUsing(function ($value) {
-                                $a = Account::query()
-                                    ->where('company_id', auth()->user()?->company_id)->find($value);
+                    Forms\Components\Toggle::make('pagar_ahora')
+                        ->label('Registrar el pago ahora')
+                        ->inline(false)
+                        ->live()
+                        ->visible(fn () => (bool) auth()->user()?->can('purchases.post'))
+                        // El egreso tiene que quedar en el arqueo de un turno:
+                        // se avisa aquí, no después de contabilizar.
+                        ->disabled(fn () => CashSessionGate::currentOpenSession() === null)
+                        ->helperText(fn () => CashSessionGate::currentOpenSession() === null
+                            ? 'Para registrar el pago hay que tener una caja abierta.'
+                            : 'Si ya se la pagaste al proveedor.'),
+                ]),
 
-                                return $a ? $a->code.' — '.$a->name : null;
-                            })
-                            ->helperText('Para servicios y gastos: arriendo, papelería, software.'),
+                Forms\Components\Grid::make(4)
+                    ->visible(fn (Forms\Get $get) => (bool) $get('pagar_ahora'))
+                    ->schema([
+                        Forms\Components\TextInput::make('amount')
+                            ->label('Valor pagado')->numeric()->minValue(0.01)->prefix('$')->required(),
+                        Forms\Components\DatePicker::make('date')
+                            ->label('Fecha del pago')->native(false)->required(),
+                        Forms\Components\Select::make('payment_method')
+                            ->label('Forma de pago')
+                            ->options(fn () => PaymentMethodOptions::para())
+                            ->native(false)->required(),
+                        Forms\Components\TextInput::make('reference')->label('Referencia'),
                     ]),
             ])
-            ->modalSubmitActionLabel('Guardar emparejamiento')
-            ->action(function (ReceivedDocument $r, array $data) {
-                $causacion = app(ReceivedDocumentCausation::class);
-                $hechos = 0;
-                $errores = [];
+            ->modalSubmitActionLabel(fn () => auth()->user()?->can('purchases.post')
+                ? 'Causar y contabilizar'
+                : 'Guardar borrador')
+            ->extraModalFooterActions(fn (Tables\Actions\Action $action): array => auth()->user()?->can('purchases.post')
+                ? [$action->makeModalSubmitAction('borrador', arguments: ['borrador' => true])
+                    ->label('Guardar borrador')->color('gray')]
+                : [])
+            ->action(function (ReceivedDocument $r, array $data, array $arguments, Tables\Actions\Action $action) {
+                $contabilizar = auth()->user()?->can('purchases.post') && ! ($arguments['borrador'] ?? false);
 
-                foreach ($data['lineas'] ?? [] as $linea) {
+                $renglones = array_map(function (array $linea) use ($data) {
                     if (empty($linea['product_id']) && empty($linea['account_id'])) {
-                        continue;   // lo dejó sin resolver; se puede volver después
+                        $linea['account_id'] = $data['cuenta_para_todo'] ?? null;
                     }
 
-                    try {
-                        $causacion->emparejar(
-                            $r,
-                            (string) $linea['codigo'],
-                            $linea['product_id'] ? (int) $linea['product_id'] : null,
-                            $linea['account_id'] ? (int) $linea['account_id'] : null,
-                            $linea['descripcion'] ?? null,
-                        );
-                        $hechos++;
-                    } catch (\Throwable $e) {
-                        $errores[] = $linea['codigo'].': '.$e->getMessage();
-                    }
+                    return $linea;
+                }, $data['lineas'] ?? []);
+
+                $faltan = array_filter($renglones, fn (array $l) => empty($l['product_id']) && empty($l['account_id']));
+
+                if ($contabilizar && $faltan !== []) {
+                    Notification::make()->warning()
+                        ->title(count($faltan) === 1 ? 'Falta un renglón' : 'Faltan '.count($faltan).' renglones')
+                        ->body('Elige producto o cuenta para: '
+                            .implode(' · ', array_slice(array_column($faltan, 'descripcion'), 0, 3))
+                            .(count($faltan) > 3 ? ' …' : '').'. O usa «Guardar borrador».')
+                        ->persistent()->send();
+
+                    $action->halt();
                 }
 
-                if ($errores !== []) {
+                try {
+                    $factura = app(ReceivedDocumentCausation::class)
+                        ->procesar($r, $renglones, $data['due_date'] ?? null, (bool) $contabilizar);
+                } catch (\Throwable $e) {
                     Notification::make()->danger()
-                        ->title('Algunos renglones no se pudieron emparejar')
-                        ->body(implode(' · ', array_slice($errores, 0, 3)))
-                        ->persistent()->send();
+                        ->title('No se guardó nada')->body($e->getMessage())->persistent()->send();
+
+                    $action->halt();
 
                     return;
                 }
 
-                $pendiente = $r->purchaseInvoice
-                    ? $causacion->porQueNoSePuedeContabilizar($r->purchaseInvoice)
-                    : null;
+                $numero = $factura->prefix.'-'.$factura->number;
+                $aviso = Notification::make()->success()->actions([
+                    \Filament\Notifications\Actions\Action::make('ver')
+                        ->label('Ver la factura '.$numero)
+                        ->url(PurchaseInvoiceResource::getUrl('view', ['record' => $factura->id])),
+                ]);
 
-                Notification::make()
-                    ->title("{$hechos} renglón(es) emparejado(s)")
-                    ->body($pendiente ?: 'La factura de compra ya se puede contabilizar.')
-                    ->{$pendiente ? 'warning' : 'success'}()
-                    ->send();
+                if (! $contabilizar) {
+                    $aviso->title('Borrador '.$numero.' guardado')
+                        ->body('Cuando lo tengas listo, usa «Contabilizar» en esta misma fila.')->send();
+
+                    return;
+                }
+
+                $asiento = 'Asiento '.$factura->journalEntry?->fullNumber().' creado.';
+
+                if (! ($data['pagar_ahora'] ?? false)) {
+                    $aviso->title('Factura '.$numero.' contabilizada')->body($asiento)->send();
+
+                    return;
+                }
+
+                try {
+                    app(PurchaseInvoiceEngine::class)->addPayment($factura, [
+                        'amount' => round((float) $data['amount'], 2),
+                        'date' => $data['date'],
+                        'payment_method' => $data['payment_method'],
+                        'reference' => $data['reference'] ?? null,
+                        'account_id' => PaymentAccountResolver::forMethod($data['payment_method']),
+                    ]);
+
+                    $aviso->title('Factura '.$numero.' contabilizada y pagada')->body($asiento)->send();
+                } catch (\Throwable $e) {
+                    // La compra SÍ quedó: si no se dice, la vuelven a hacer.
+                    $aviso->warning()->title('Se contabilizó, pero el pago no se registró')
+                        ->body($e->getMessage().' Regístralo desde la factura.')->persistent()->send();
+                }
             });
+    }
+
+    /** @return list<string> Lo que conviene saber antes de causar esta factura. */
+    protected static function avisosAlCausar(ReceivedDocument $r): array
+    {
+        $avisos = [];
+
+        $corte = JournalEntry::query()
+            ->where('company_id', $r->company_id)
+            ->where('type', 'opening')
+            ->where('status', 'posted')
+            ->max('date');
+
+        if ($corte && $r->issue_date && $r->issue_date->toDateString() <= substr((string) $corte, 0, 10)) {
+            $avisos[] = '⚠️ Es anterior o igual al corte de los saldos iniciales ('.substr((string) $corte, 0, 10)
+                .'). Si ya estaba en el sistema anterior, contabilizarla la duplica.';
+        }
+
+        if (! app(ReceivedDocumentImporter::class)->cuadra($r)) {
+            $avisos[] = '⚠️ Los renglones no suman el subtotal de la factura. Revisa el detalle antes de causarla.';
+        }
+
+        return $avisos;
+    }
+
+    /** «1» es contado y «2» crédito, según la DIAN. */
+    protected static function esDeContado(ReceivedDocument $r): bool
+    {
+        return (string) ($r->payload['Metodo de Pago'] ?? '') === '1';
+    }
+
+    protected static function selectorDeCuenta(string $campo, string $etiqueta): Forms\Components\Select
+    {
+        return Forms\Components\Select::make($campo)
+            ->label($etiqueta)
+            ->placeholder('Elegir cuenta')
+            ->searchable()
+            ->live()
+            ->getSearchResultsUsing(fn (string $search) => Account::query()
+                ->where('company_id', auth()->user()?->company_id)
+                ->where('accepts_movements', true)->where('active', true)
+                ->where(fn ($q) => $q->where('name', 'ilike', "%{$search}%")
+                    ->orWhere('code', 'like', "{$search}%"))
+                ->orderBy('code')
+                ->limit(20)->get()
+                ->mapWithKeys(fn (Account $a) => [$a->id => $a->code.' — '.$a->name])
+                ->all())
+            ->getOptionLabelUsing(function ($value) {
+                $a = Account::query()
+                    ->where('company_id', auth()->user()?->company_id)->find($value);
+
+                return $a ? $a->code.' — '.$a->name : null;
+            })
+            ->helperText('Para servicios y gastos: combustible, arriendo, papelería.');
+    }
+
+    protected static function selectorDeProducto(): Forms\Components\Select
+    {
+        return Forms\Components\Select::make('product_id')
+            ->label('Producto del catálogo')
+            ->placeholder('Elegir producto')
+            ->searchable()
+            ->live()
+            ->afterStateUpdated(fn ($state, Forms\Set $set) => $state ? $set('account_id', null) : null)
+            ->getSearchResultsUsing(fn (string $search) => Product::query()
+                ->where('company_id', auth()->user()?->company_id)
+                ->where(fn ($q) => $q->where('name', 'ilike', "%{$search}%")
+                    ->orWhere('code', 'ilike', "%{$search}%"))
+                ->limit(20)->get()
+                ->mapWithKeys(fn (Product $p) => [$p->id => trim($p->code.' — '.$p->name, ' —')])
+                ->all())
+            ->getOptionLabelUsing(function ($value) {
+                $p = Product::query()
+                    ->where('company_id', auth()->user()?->company_id)->find($value);
+
+                return $p ? trim($p->code.' — '.$p->name, ' —') : null;
+            })
+            ->noSearchResultsMessage('No está en tu catálogo. Créalo con el botón +.')
+            // Un producto que no existe no puede obligar a abandonar la
+            // ventana para ir a crearlo.
+            ->createOptionForm(static::formularioDeProductoNuevo())
+            ->createOptionUsing(fn (array $data): int => static::crearProducto($data))
+            ->createOptionModalHeading('Nuevo producto')
+            ->createOptionAction(fn (Forms\Components\Actions\Action $action) => $action
+                ->tooltip('Crear un producto nuevo')
+                ->visible(fn () => (bool) auth()->user()?->can('products.manage'))
+                ->fillForm(fn (Forms\Get $get): array => static::datosDelRenglon(
+                    (string) $get('codigo'),
+                    (string) $get('descripcion'),
+                    (float) $get('costo'),
+                    (float) $get('tasa_iva'),
+                )))
+            ->helperText('Para lo que entra al inventario. Si no existe, créalo con el botón +.');
     }
 
     /** @return array<Forms\Components\Component> */

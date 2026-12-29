@@ -227,7 +227,10 @@ class ReceivedDocumentImporter
             $tasa = (float) ($impuestos[0]['percent'] ?? 0);
 
             $out[] = [
-                'codigo' => $this->texto($linea['Referencia'] ?? null, 100) ?: '',
+                // Sin código, la descripción hace de código: con '' todos los
+                // renglones sin código se emparejarían como si fueran el mismo.
+                'codigo' => $this->texto($linea['Referencia'] ?? null, 100)
+                    ?: ($this->texto($linea['Nombre del Producto'] ?? null, 100) ?: ''),
                 'descripcion' => $this->texto($linea['Nombre del Producto'] ?? null, 255) ?: '',
                 'cantidad' => $cantidad,
                 'base' => round($base, 2),

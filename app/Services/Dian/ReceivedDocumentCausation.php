@@ -8,7 +8,9 @@ use App\Models\Location;
 use App\Models\PurchaseInvoice;
 use App\Models\Tax;
 use App\Models\ThirdParty;
+use App\Services\Purchases\PurchaseInvoiceEngine;
 use App\Services\Purchases\PurchaseInvoiceNumberer;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -106,6 +108,7 @@ class ReceivedDocumentCausation
                 // su factura; el nuestro es solo el consecutivo interno.
                 'supplier_invoice_number' => $documento->folio ?: $documento->number,
                 'date' => $documento->issue_date?->toDateString() ?? now()->toDateString(),
+                'due_date' => $this->vencimientoDe($documento),
                 'currency' => $documento->currency ?: 'COP',
                 'status' => PurchaseInvoice::STATUS_DRAFT,
                 'payment_status' => 'pendiente',
@@ -146,6 +149,10 @@ class ReceivedDocumentCausation
                 ]);
             }
 
+            // Los totales salen de los renglones. Sin esto el borrador se ve
+            // en $0 hasta contabilizarlo y parece que se perdió la compra.
+            app(PurchaseInvoiceEngine::class)->recalculateTotals($factura);
+
             $documento->update([
                 'status' => ReceivedDocument::STATUS_CAUSADA,
                 'purchase_invoice_id' => $factura->id,
@@ -156,6 +163,118 @@ class ReceivedDocumentCausation
 
             return ['factura' => $factura->fresh('lines'), 'sin_resolver' => $sinResolver];
         });
+    }
+
+    /**
+     * Todo de una vez: causar, emparejar y —si se pide— contabilizar.
+     *
+     * Va en una sola transacción: si contabilizar falla, tampoco queda la
+     * factura a medio causar y se puede corregir y repetir sin limpiar nada.
+     * Sirve igual para un documento nuevo y para uno que quedó en borrador.
+     *
+     * @param  array<int, array<string, mixed>>  $renglones  codigo, descripcion, product_id, account_id
+     */
+    public function procesar(
+        ReceivedDocument $documento,
+        array $renglones,
+        ?string $vencimiento = null,
+        bool $contabilizar = false,
+    ): PurchaseInvoice {
+        return DB::transaction(function () use ($documento, $renglones, $vencimiento, $contabilizar) {
+            // Con bloqueo: dos clics seguidos no pueden causarla dos veces.
+            $documento = ReceivedDocument::query()->lockForUpdate()->findOrFail($documento->id);
+
+            $factura = $documento->estaCausada()
+                ? $documento->purchaseInvoice
+                : $this->causar($documento)['factura'];
+
+            if (! $factura || $factura->status !== PurchaseInvoice::STATUS_DRAFT) {
+                throw new RuntimeException('La factura de compra de este documento ya no está en borrador.');
+            }
+
+            $documento->refresh();
+
+            foreach ($renglones as $renglon) {
+                if (empty($renglon['product_id']) && empty($renglon['account_id'])) {
+                    continue;
+                }
+
+                $this->emparejar(
+                    $documento,
+                    (string) $renglon['codigo'],
+                    ! empty($renglon['product_id']) ? (int) $renglon['product_id'] : null,
+                    ! empty($renglon['account_id']) ? (int) $renglon['account_id'] : null,
+                    $renglon['descripcion'] ?? null,
+                );
+            }
+
+            $factura->update(['due_date' => $vencimiento]);
+
+            $motor = app(PurchaseInvoiceEngine::class);
+            $motor->recalculateTotals($factura->refresh());
+
+            return $contabilizar ? $motor->post($factura->refresh()) : $factura->refresh();
+        });
+    }
+
+    /**
+     * A qué va cada código, según lo ya emparejado: primero lo que tenga el
+     * borrador y, si no, lo aprendido de ese proveedor.
+     *
+     * @return array<string, array{product_id: ?int, account_id: ?int}>
+     */
+    public function destinosConocidos(ReceivedDocument $documento): array
+    {
+        $destinos = [];
+
+        $proveedorId = $documento->third_party_id ?: ThirdParty::query()
+            ->where('company_id', $documento->company_id)
+            ->where('document_number', $documento->supplier_document)
+            ->value('id');
+
+        if ($proveedorId) {
+            $mapas = SupplierProductMap::query()
+                ->where('company_id', $documento->company_id)
+                ->where('third_party_id', $proveedorId)
+                ->get();
+
+            foreach ($mapas as $mapa) {
+                $destinos[$mapa->supplier_code] = [
+                    'product_id' => $mapa->product_id, 'account_id' => $mapa->account_id,
+                ];
+            }
+        }
+
+        $enBorrador = $documento->purchaseInvoice?->lines()->get()->keyBy('line_number');
+
+        if ($enBorrador) {
+            foreach ($this->importador->lineasNormalizadas($documento) as $i => $linea) {
+                $renglon = $enBorrador->get($i + 1);
+
+                if ($renglon && ($renglon->product_id || $renglon->account_id)) {
+                    $destinos[$linea['codigo']] = [
+                        'product_id' => $renglon->product_id, 'account_id' => $renglon->account_id,
+                    ];
+                }
+            }
+        }
+
+        return $destinos;
+    }
+
+    /** El vencimiento que trae la factura, si es una fecha creíble. */
+    public function vencimientoDe(ReceivedDocument $documento): ?string
+    {
+        try {
+            $fecha = Carbon::parse((string) ($documento->payload['Fecha de Vencimiento'] ?? ''))->startOfDay();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return ! empty($documento->payload['Fecha de Vencimiento'])
+            && $documento->issue_date && $fecha->gte($documento->issue_date)
+                ? $fecha->toDateString()
+                : null;
     }
 
     /**
