@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Dian\CompanyConfig;
 use App\Services\Dian\DianApiClient;
 use App\Services\Dian\ReceivedDocumentImporter;
+use App\Services\Dian\ReceivedDocumentXmlReader;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -124,7 +125,11 @@ class ExtraerDocumentosDian implements ShouldBeUnique, ShouldQueue
             return;   // ya publicó el motivo
         }
 
-        $resumen = $importador->importar($empresa, $documentos, $this->ambienteDe($config));
+        $this->publicar('running', 'Guardando los documentos y completando su detalle…');
+
+        $resumen = $importador->importar(
+            $empresa, $documentos, $this->ambienteDe($config), new ReceivedDocumentXmlReader($config),
+        );
 
         $this->publicar('done', $this->resumenLegible($resumen), $resumen);
 
@@ -220,7 +225,7 @@ class ExtraerDocumentosDian implements ShouldBeUnique, ShouldQueue
         ], $extra), now()->addHours(2));
     }
 
-    /** @param  array{guardados:int, repetidos:int, ajenos:int, invalidos:int}  $r */
+    /** @param  array{guardados:int, repetidos:int, ajenos:int, invalidos:int, completados:int, sin_detalle:int}  $r */
     protected function resumenLegible(array $r): string
     {
         $partes = [$r['guardados'].' documento(s) nuevo(s)'];
@@ -235,6 +240,15 @@ class ExtraerDocumentosDian implements ShouldBeUnique, ShouldQueue
 
         if ($r['invalidos'] > 0) {
             $partes[] = $r['invalidos'].' sin CUFE (descartados)';
+        }
+
+        if ($r['completados'] > 0) {
+            $partes[] = $r['completados'].' completado(s) con su detalle';
+        }
+
+        if ($r['sin_detalle'] > 0) {
+            $partes[] = '⚠️ '.$r['sin_detalle'].' SIN valores ni renglones: la DIAN no entregó el detalle. '
+                .'Vuelve a extraer el mismo rango para completarlos';
         }
 
         return implode(' · ', $partes);

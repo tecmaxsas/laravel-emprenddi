@@ -61,6 +61,12 @@ class ReceivedDocumentCausation
             );
         }
 
+        if (ReceivedDocumentImporter::esNotaCredito($documento)) {
+            throw new RuntimeException(
+                'Es una nota crédito: resta de lo comprado. Causarla como factura de compra la sumaría.'
+            );
+        }
+
         $lineas = $this->importador->lineasNormalizadas($documento);
 
         if ($lineas === []) {

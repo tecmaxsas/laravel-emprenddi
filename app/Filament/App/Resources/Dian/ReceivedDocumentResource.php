@@ -87,7 +87,12 @@ class ReceivedDocumentResource extends Resource
 
                 Tables\Columns\TextColumn::make('folio')
                     ->label('Factura')->fontFamily('mono')->weight('semibold')
-                    ->searchable()->placeholder('—'),
+                    ->searchable()->placeholder('—')
+                    ->description(fn (ReceivedDocument $r) => match (true) {
+                        ReceivedDocumentImporter::sinDetalle($r) => '⚠️ Sin detalle: vuelve a extraer',
+                        ReceivedDocumentImporter::esNotaCredito($r) => 'Nota crédito',
+                        default => null,
+                    }),
 
                 Tables\Columns\TextColumn::make('supplier_name')
                     ->label('Proveedor')->limit(32)->searchable()->placeholder('—')
@@ -249,6 +254,8 @@ class ReceivedDocumentResource extends Resource
             ->icon('heroicon-o-document-plus')
             ->color('success')
             ->visible(fn (ReceivedDocument $r) => $r->status === ReceivedDocument::STATUS_PENDING
+                && ! ReceivedDocumentImporter::esNotaCredito($r)
+                && ! ReceivedDocumentImporter::sinDetalle($r)
                 && auth()->user()?->can('purchases.create'))
             ->modalHeading(fn (ReceivedDocument $r) => 'Causar '.$r->etiqueta())
             ->modalDescription(function (ReceivedDocument $r) {

@@ -46,12 +46,25 @@ use Illuminate\Support\Facades\DB;
 class ReceivedDocumentImporter
 {
     /**
-     * @param  array<int, array<string, mixed>>  $documentos  El `data` del extractor
-     * @return array{guardados: int, repetidos: int, ajenos: int, invalidos: int}
+     * Tope para buscar los XML que falten. El job tiene su propio límite y
+     * pasarlo perdería el resumen; lo que quede se completa al repetir.
      */
-    public function importar(Company $empresa, array $documentos, string $ambiente = 'production'): array
-    {
-        $resumen = ['guardados' => 0, 'repetidos' => 0, 'ajenos' => 0, 'invalidos' => 0];
+    protected const SEGUNDOS_BUSCANDO_XML = 600;
+
+    /**
+     * @param  array<int, array<string, mixed>>  $documentos  El `data` del extractor
+     * @param  ReceivedDocumentXmlReader|null  $lector  Con qué buscar el XML de los que llegan sin detalle
+     * @return array{guardados: int, repetidos: int, ajenos: int, invalidos: int, completados: int, sin_detalle: int}
+     */
+    public function importar(
+        Company $empresa,
+        array $documentos,
+        string $ambiente = 'production',
+        ?ReceivedDocumentXmlReader $lector = null,
+    ): array {
+        $resumen = ['guardados' => 0, 'repetidos' => 0, 'ajenos' => 0, 'invalidos' => 0,
+            'completados' => 0, 'sin_detalle' => 0];
+        $limite = microtime(true) + self::SEGUNDOS_BUSCANDO_XML;
         $nitPropio = $this->soloDigitos((string) $empresa->nit);
 
         foreach ($documentos as $documento) {
@@ -82,17 +95,23 @@ class ReceivedDocumentImporter
             $yaEstaba = ReceivedDocument::query()
                 ->where('company_id', $empresa->id)
                 ->where('cufe', $cufe)
-                ->exists();
+                ->first();
 
             if ($yaEstaba) {
                 // No se pisa: puede estar ya causado, y reescribirlo
-                // borraría el enlace con su factura de compra.
+                // borraría el enlace con su factura de compra. La excepción
+                // es el que quedó sin detalle: a ese hay que completarlo.
                 $resumen['repetidos']++;
+
+                if ($yaEstaba->status === ReceivedDocument::STATUS_PENDING && self::sinDetalle($yaEstaba)) {
+                    $completo = $this->completar($yaEstaba, microtime(true) < $limite ? $lector : null, $documento);
+                    $resumen[$completo ? 'completados' : 'sin_detalle']++;
+                }
 
                 continue;
             }
 
-            DB::transaction(fn () => ReceivedDocument::create([
+            $nuevo = DB::transaction(fn () => ReceivedDocument::create([
                 'company_id' => $empresa->id,
                 'cufe' => $cufe,
                 'environment' => $ambiente,
@@ -113,9 +132,71 @@ class ReceivedDocumentImporter
             ]));
 
             $resumen['guardados']++;
+
+            if (self::sinDetalle($nuevo)
+                && ! $this->completar($nuevo, microtime(true) < $limite ? $lector : null)) {
+                $resumen['sin_detalle']++;
+            }
         }
 
         return $resumen;
+    }
+
+    /** Llegó del listado de la DIAN pero sin valores o sin renglones. */
+    public static function sinDetalle(ReceivedDocument $documento): bool
+    {
+        return $documento->total === null || $documento->lineas() === [];
+    }
+
+    /** 91 es el código de la DIAN; el tipo del XML cubre los demás. */
+    public static function esNotaCredito(ReceivedDocument $documento): bool
+    {
+        return in_array($documento->document_type, ['91', 'CreditNote'], true)
+            || ($documento->payload['TipoXml'] ?? null) === 'CreditNote';
+    }
+
+    /**
+     * Le pone valores y renglones a un documento que llegó sin ellos.
+     *
+     * Primero con lo que traiga la extracción nueva y, si tampoco viene ahí,
+     * con el XML de la DIAN. Devuelve si quedó completo.
+     *
+     * @param  array<string, mixed>  $reciente
+     */
+    public function completar(
+        ReceivedDocument $documento,
+        ?ReceivedDocumentXmlReader $lector,
+        array $reciente = [],
+    ): bool {
+        $xml = null;
+        $datos = ! empty($reciente['LineItems']) && is_numeric($reciente['Total a Pagar'] ?? null)
+            ? $reciente
+            : null;
+
+        if ($datos === null && $lector) {
+            $xml = $lector->descargar($documento->cufe);
+            $datos = $xml !== null ? ReceivedDocumentXmlReader::leer($xml, $documento->cufe) : null;
+
+            if ($datos !== null) {
+                $datos['Estado extracción'] = 'completado';
+                $datos['Detalle extracción'] = 'Detalle leído del XML de la DIAN.';
+            }
+        }
+
+        if ($datos === null) {
+            return false;
+        }
+
+        $documento->update([
+            'subtotal' => $this->numero($datos['Sub Total'] ?? null),
+            'tax_total' => $this->numero($datos['Impuestos Cabecera'] ?? null),
+            'total' => $this->numero($datos['Total a Pagar'] ?? null),
+            'currency' => $this->texto($datos['Moneda'] ?? null, 5) ?: 'COP',
+            'xml' => $xml ?? $documento->xml,
+            'payload' => array_merge($documento->payload ?? [], $datos),
+        ]);
+
+        return true;
     }
 
     /**
