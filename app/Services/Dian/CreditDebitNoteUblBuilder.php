@@ -13,7 +13,7 @@ use App\Support\DianDvCalculator;
  * (SaleInvoiceUblBuilder) salvo por:
  *   - type_document_id: 4 (NC) o 5 (ND)
  *   - billing_reference: SIEMPRE obligatorio, apunta a la factura original
- *   - reason: code DIAN del motivo
+ *   - discrepancyresponsecode / discrepancyresponsedescription: el motivo
  *   - credit_note_lines / debit_note_lines en vez de invoice_lines
  *   - la ND lleva requested_monetary_totals en vez de legal_monetary_totals
  */
@@ -40,12 +40,6 @@ class CreditDebitNoteUblBuilder
                 'issue_date' => $invoice?->date?->format('Y-m-d') ?? '',
             ],
 
-            // Razón DIAN del documento (código + descripción libre)
-            'discrepancy_response' => [
-                'correction_concept_id' => $note->reason_code,
-                'correction_concept_description' => $note->reason_description ?: $note->reasonLabel(),
-            ],
-
             'customer' => $this->buildCustomer($note->customer),
             'tax_totals' => $this->buildTaxTotals($note),
             // Mismo bloque con otro nombre: así lo pide UBL en la nota débito,
@@ -53,10 +47,13 @@ class CreditDebitNoteUblBuilder
             ($note->isCredit() ? 'legal_monetary_totals' : 'requested_monetary_totals') => $this->buildLegalMonetaryTotals($note),
         ];
 
-        // El proveedor no lee `discrepancy_response`: lo ignora sin avisar y el
-        // motivo no sale en el XML. Estos son los campos que sí valida.
-        if (! $note->isCredit()) {
-            unset($document['discrepancy_response']);
+        // El motivo. Va en estos dos campos: `discrepancy_response` el proveedor
+        // lo ignora sin avisar y el motivo no sale en el XML (aviso CBF02).
+        //
+        // Las notas viejas con motivo «Otros» van sin él: su código, el 5, hoy
+        // es «Descuento comercial por pronto pago». Sin motivo la DIAN la acepta
+        // con un aviso; con el 5 se declararía algo que no pasó.
+        if (! $note->tieneMotivoOtrosAntiguo()) {
             $document['discrepancyresponsecode'] = (int) $note->reason_code;
             $document['discrepancyresponsedescription'] = $note->reason_description ?: $note->reasonLabel();
         }

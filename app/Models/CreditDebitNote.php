@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CreditDebitNote extends Model
@@ -93,8 +94,16 @@ class CreditDebitNote extends Model
         2 => 'Anulación de factura electrónica',
         3 => 'Rebaja o descuento parcial o total',
         4 => 'Ajuste de precio',
-        5 => 'Otros',
+        5 => 'Descuento comercial por pronto pago',
+        6 => 'Descuento comercial por volumen de ventas',
     ];
+
+    /**
+     * Hasta este momento (hora de Bogotá) el 5 de la nota crédito era «Otros».
+     * Las notas de antes conservan ese nombre: quien las hizo no eligió un
+     * descuento por pronto pago.
+     */
+    public const MOTIVO_OTROS_HASTA = '2026-12-29 10:37:00';
 
     /**
      * Razones DIAN para Nota Débito (type_document_id=5).
@@ -249,8 +258,21 @@ class CreditDebitNote extends Model
         return self::TYPES[$this->type] ?? $this->type;
     }
 
+    /** ¿Es una nota crédito de cuando el 5 quería decir «Otros»? */
+    public function tieneMotivoOtrosAntiguo(): bool
+    {
+        return $this->isCredit()
+            && (int) $this->reason_code === 5
+            && $this->created_at !== null
+            && $this->created_at->lt(Carbon::parse(self::MOTIVO_OTROS_HASTA, 'America/Bogota'));
+    }
+
     public function reasonLabel(): string
     {
+        if ($this->tieneMotivoOtrosAntiguo()) {
+            return 'Otros';
+        }
+
         $list = $this->isCredit() ? self::CREDIT_REASONS : self::DEBIT_REASONS;
 
         return $list[$this->reason_code] ?? "Código {$this->reason_code}";
