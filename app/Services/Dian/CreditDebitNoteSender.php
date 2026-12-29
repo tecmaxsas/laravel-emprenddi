@@ -155,15 +155,39 @@ class CreditDebitNoteSender
         }
 
         $errorMsg = $this->extractDianError($dianResponse, $statusCode);
+
+        // El proveedor devuelve CUDE hasta en los rechazos: lo calcula al
+        // firmar, no lo da la DIAN. Guardarlo hacía pasar la nota por
+        // autorizada y escondía «Poner fecha de hoy» y «Renumerar», así que una
+        // nota rechazada no se podía corregir. Solo vale cuando el rechazo dice
+        // que el documento ya estaba radicado. El recibido queda en dian_response.
         $note->update([
             'dian_status' => CreditDebitNote::DIAN_REJECTED,
             'dian_status_code' => $statusCode,
-            'cufe' => $cufe,
+            'cufe' => $this->yaEstabaRadicada($dianResponse, $statusCode)
+                ? ($cufe ?: $note->cufe)
+                : $note->cufe,
             'dian_error_message' => $errorMsg,
             'dian_response' => $data,
         ]);
 
         return ['ok' => false, 'message' => $errorMsg, 'cufe' => $cufe, 'status_code' => $statusCode];
+    }
+
+    /** ¿El rechazo es porque la DIAN ya tenía este documento? (regla 90) */
+    protected function yaEstabaRadicada(array $dianResponse, string $statusCode): bool
+    {
+        if ($statusCode === '90') {
+            return true;
+        }
+
+        foreach (DianErrorReader::reglas($dianResponse) as $regla) {
+            if (preg_match('/Regla:\s*90\b|procesado anteriormente/iu', $regla)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -104,15 +104,29 @@ class CreditDebitNoteUblBuilder
         return $payload;
     }
 
+    /**
+     * ¿Esta línea declara impuesto ante la DIAN? Mismo criterio que la factura
+     * (SaleInvoiceUblBuilder::lineDeclaresTax): lo usan la línea, el consolidado
+     * y la base gravable, y si los tres no coinciden la DIAN rechaza con CAU04.
+     * Una línea exenta (0%) también se declara, con percent 0.
+     */
+    protected function lineDeclaresTax($line): bool
+    {
+        if (! $line->tax) {
+            return false;
+        }
+
+        return ! in_array(SaleInvoiceUblBuilder::TAX_ID_MAP[$line->tax->type] ?? 1, [5, 6, 7], true);
+    }
+
     protected function buildTaxTotals(CreditDebitNote $note): array
     {
         $grouped = [];
 
         foreach ($note->lines as $line) {
-            if ((float) $line->tax_amount <= 0 || ! $line->tax) continue;
+            if (! $this->lineDeclaresTax($line)) continue;
 
             $taxId = SaleInvoiceUblBuilder::TAX_ID_MAP[$line->tax->type] ?? 1;
-            if (in_array($taxId, [5, 6, 7], true)) continue;  // retenciones aparte
 
             $key = $taxId.'_'.$line->tax_rate;
             if (! isset($grouped[$key])) {
@@ -138,17 +152,34 @@ class CreditDebitNoteUblBuilder
 
     protected function buildLegalMonetaryTotals(CreditDebitNote $note): array
     {
-        $lineExtension = (float) $note->subtotal - (float) $note->discount_total;
-        $taxExclusive = $lineExtension;
-        $taxInclusive = $lineExtension + (float) $note->tax_total;
+        $lineExtension = 0.0;
+        $taxExclusive = 0.0;
+        $taxTotal = 0.0;
+
+        foreach ($note->lines as $line) {
+            $base = (float) $line->subtotal - (float) $line->discount_amount;
+            $lineExtension += $base;
+            $taxTotal += (float) $line->tax_amount;
+
+            // Solo lo que declara impuesto es base gravable (regla CAU04).
+            if ($this->lineDeclaresTax($line)) {
+                $taxExclusive += $base;
+            }
+        }
+
+        $taxInclusive = $lineExtension + $taxTotal;
 
         return [
             'line_extension_amount' => number_format($lineExtension, 2, '.', ''),
             'tax_exclusive_amount' => number_format($taxExclusive, 2, '.', ''),
             'tax_inclusive_amount' => number_format($taxInclusive, 2, '.', ''),
-            'allowance_total_amount' => number_format((float) $note->discount_total, 2, '.', ''),
+            // Los descuentos son siempre de línea: ya están restados del
+            // line_extension y viajan en el allowance_charges de cada una.
+            // Repetirlos aquí los cuenta dos veces y la DIAN rechaza la nota
+            // con CAU08 y CAU14.
+            'allowance_total_amount' => '0.00',
             'charge_total_amount' => '0.00',
-            'payable_amount' => number_format((float) $note->total, 2, '.', ''),
+            'payable_amount' => number_format($taxInclusive, 2, '.', ''),
         ];
     }
 
@@ -182,16 +213,14 @@ class CreditDebitNoteUblBuilder
                 ]];
             }
 
-            if ((float) $line->tax_amount > 0 && $line->tax) {
-                $taxId = SaleInvoiceUblBuilder::TAX_ID_MAP[$line->tax->type] ?? 1;
-                if (! in_array($taxId, [5, 6, 7], true)) {
-                    $linePayload['tax_totals'] = [[
-                        'tax_id' => $taxId,
-                        'tax_amount' => number_format((float) $line->tax_amount, 2, '.', ''),
-                        'percent' => (float) $line->tax_rate,
-                        'taxable_amount' => number_format((float) $line->subtotal - (float) $line->discount_amount, 2, '.', ''),
-                    ]];
-                }
+            // Las exentas también se declaran, con percent 0.
+            if ($this->lineDeclaresTax($line)) {
+                $linePayload['tax_totals'] = [[
+                    'tax_id' => SaleInvoiceUblBuilder::TAX_ID_MAP[$line->tax->type] ?? 1,
+                    'tax_amount' => number_format((float) $line->tax_amount, 2, '.', ''),
+                    'percent' => (float) $line->tax_rate,
+                    'taxable_amount' => number_format((float) $line->subtotal - (float) $line->discount_amount, 2, '.', ''),
+                ]];
             }
 
             $lines[] = $linePayload;

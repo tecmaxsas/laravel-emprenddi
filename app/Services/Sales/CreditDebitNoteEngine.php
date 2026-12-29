@@ -222,7 +222,18 @@ class CreditDebitNoteEngine
             return;
         }
 
-        $disponible = $invoice->creditableRemaining();
+        // Cuentan todas las notas contabilizadas, también las que devolvieron
+        // plata. Esas no están en credited_amount —no rebajan el saldo— y por
+        // mirar solo ese campo se podía devolver seis veces la misma venta.
+        $yaAcreditado = (float) CreditDebitNote::withoutGlobalScopes()
+            ->where('sale_invoice_id', $invoice->id)
+            ->where('type', CreditDebitNote::TYPE_CREDIT)
+            ->where('status', CreditDebitNote::STATUS_POSTED)
+            ->whereNull('deleted_at')
+            ->whereKeyNot($note->id)
+            ->sum('total');
+
+        $disponible = round(max(0, (float) ($invoice->net_payable ?: $invoice->total) - $yaAcreditado), 2);
         $total = round((float) $note->total, 2);
 
         if ($total > $disponible + 0.01) {
