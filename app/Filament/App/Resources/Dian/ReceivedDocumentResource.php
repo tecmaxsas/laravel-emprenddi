@@ -9,10 +9,12 @@ use App\Models\Account;
 use App\Models\Dian\CompanyConfig;
 use App\Models\Dian\ReceivedDocument;
 use App\Models\Product;
+use App\Models\Tax;
 use App\Services\Dian\RadianEvents;
 use App\Services\Dian\RadianEventSender;
 use App\Services\Dian\ReceivedDocumentCausation;
 use App\Services\Dian\ReceivedDocumentImporter;
+use App\Support\TaxOptions;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -20,6 +22,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\Rules\Unique;
 
 /**
  * Las facturas que nos emitieron, traídas de la DIAN.
@@ -316,6 +319,8 @@ class ReceivedDocumentResource extends Resource
                     ->map(fn (array $l) => [
                         'codigo' => $l['codigo'],
                         'descripcion' => $l['descripcion'],
+                        'costo' => $l['costo_unitario'],
+                        'tasa_iva' => $l['tasa_iva'],
                         'product_id' => null,
                         'account_id' => null,
                     ])
@@ -332,6 +337,8 @@ class ReceivedDocumentResource extends Resource
                     ->schema([
                         Forms\Components\Hidden::make('codigo'),
                         Forms\Components\Hidden::make('descripcion'),
+                        Forms\Components\Hidden::make('costo'),
+                        Forms\Components\Hidden::make('tasa_iva'),
 
                         Forms\Components\Select::make('product_id')
                             ->label('Producto del catálogo')
@@ -344,7 +351,28 @@ class ReceivedDocumentResource extends Resource
                                 ->limit(20)->get()
                                 ->mapWithKeys(fn (Product $p) => [$p->id => trim($p->code.' — '.$p->name, ' —')])
                                 ->all())
-                            ->helperText('Para lo que entra al inventario.'),
+                            ->getOptionLabelUsing(function ($value) {
+                                $p = Product::query()
+                                    ->where('company_id', auth()->user()?->company_id)->find($value);
+
+                                return $p ? trim($p->code.' — '.$p->name, ' —') : null;
+                            })
+                            ->noSearchResultsMessage('No está en tu catálogo. Créalo con el botón +.')
+                            // Un producto que no existe no puede obligar a
+                            // abandonar el emparejamiento para ir a crearlo.
+                            ->createOptionForm(static::formularioDeProductoNuevo())
+                            ->createOptionUsing(fn (array $data): int => static::crearProducto($data))
+                            ->createOptionModalHeading('Nuevo producto')
+                            ->createOptionAction(fn (Forms\Components\Actions\Action $action) => $action
+                                ->tooltip('Crear un producto nuevo')
+                                ->visible(fn () => (bool) auth()->user()?->can('products.manage'))
+                                ->fillForm(fn (Forms\Get $get): array => static::datosDelRenglon(
+                                    (string) $get('codigo'),
+                                    (string) $get('descripcion'),
+                                    (float) $get('costo'),
+                                    (float) $get('tasa_iva'),
+                                )))
+                            ->helperText('Para lo que entra al inventario. Si no existe, créalo con el botón +.'),
 
                         Forms\Components\Select::make('account_id')
                             ->label('O cuenta de gasto')
@@ -358,6 +386,12 @@ class ReceivedDocumentResource extends Resource
                                 ->limit(20)->get()
                                 ->mapWithKeys(fn (Account $a) => [$a->id => $a->code.' — '.$a->name])
                                 ->all())
+                            ->getOptionLabelUsing(function ($value) {
+                                $a = Account::query()
+                                    ->where('company_id', auth()->user()?->company_id)->find($value);
+
+                                return $a ? $a->code.' — '.$a->name : null;
+                            })
                             ->helperText('Para servicios y gastos: arriendo, papelería, software.'),
                     ]),
             ])
@@ -405,6 +439,123 @@ class ReceivedDocumentResource extends Resource
                     ->{$pendiente ? 'warning' : 'success'}()
                     ->send();
             });
+    }
+
+    /** @return array<Forms\Components\Component> */
+    protected static function formularioDeProductoNuevo(): array
+    {
+        return [
+            Forms\Components\Grid::make(2)->schema([
+                Forms\Components\TextInput::make('code')
+                    ->label('Código / SKU')
+                    ->required()
+                    ->maxLength(50)
+                    // Se rechaza en vez de usar el que ya existe: el código
+                    // lo propone el proveedor, y su «20» puede ser otra cosa
+                    // en nuestro catálogo. Cuenta también los borrados,
+                    // porque la base no deja repetirlos.
+                    ->unique(
+                        table: Product::class,
+                        column: 'code',
+                        modifyRuleUsing: fn (Unique $rule) => $rule->where('company_id', auth()->user()?->company_id),
+                    )
+                    ->validationMessages(['unique' => 'Ese código ya lo usa otro producto (o uno borrado). Pon otro.'])
+                    ->helperText('Viene el del proveedor; puedes cambiarlo por el tuyo.'),
+
+                Forms\Components\Select::make('type')
+                    ->label('Tipo')
+                    ->options(array_intersect_key(Product::TYPES, array_flip(['good', 'service', 'consumable'])))
+                    ->required()
+                    ->native(false)
+                    ->live()
+                    ->afterStateUpdated(fn ($state, Forms\Set $set) => $set('track_inventory', $state !== 'service')),
+            ]),
+
+            Forms\Components\TextInput::make('name')
+                ->label('Nombre')
+                ->required()
+                ->maxLength(200),
+
+            Forms\Components\Grid::make(3)->schema([
+                Forms\Components\Select::make('unit_of_measure')
+                    ->label('Unidad')
+                    ->options(Product::COMMON_UNITS)
+                    ->required()
+                    ->native(false),
+
+                Forms\Components\TextInput::make('default_purchase_price')
+                    ->label('Costo sin IVA')
+                    ->numeric()->minValue(0)->prefix('$')->required()
+                    ->extraInputAttributes(['onwheel' => 'this.blur()']),
+
+                Forms\Components\TextInput::make('default_sale_price')
+                    ->label('Precio de venta sin IVA')
+                    ->numeric()->minValue(0)->prefix('$')->required()
+                    ->extraInputAttributes(['onwheel' => 'this.blur()']),
+            ]),
+
+            Forms\Components\Grid::make(2)->schema([
+                Forms\Components\Select::make('default_purchase_tax_id')
+                    ->label('Impuesto de compra')
+                    ->options(fn () => TaxOptions::taxes('purchase'))
+                    ->native(false)->placeholder('Sin impuesto'),
+
+                Forms\Components\Select::make('default_sale_tax_id')
+                    ->label('Impuesto de venta')
+                    ->options(fn () => TaxOptions::taxes('sale'))
+                    ->native(false)->placeholder('Sin impuesto'),
+            ]),
+
+            Forms\Components\Toggle::make('track_inventory')
+                ->label('Controla inventario')
+                ->helperText('Arranca en cero: la entrada la da esta misma compra al contabilizarla.'),
+        ];
+    }
+
+    /**
+     * Lo que ya se sabe del producto por el renglón de la factura.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function datosDelRenglon(string $codigo, string $descripcion, float $costo, float $tasaIva): array
+    {
+        $empresa = (int) auth()->user()?->company_id;
+        $codigo = mb_substr(trim($codigo), 0, 50);
+
+        $ocupado = Product::withoutGlobalScopes()
+            ->where('company_id', $empresa)->where('code', $codigo)->exists();
+
+        // Con 0% no se adivina: puede ser exento o excluido, y no es lo mismo.
+        $impuesto = $tasaIva > 0
+            ? Tax::query()->where('company_id', $empresa)->where('type', 'vat')
+                ->where('rate', $tasaIva)->where('is_active', true)->value('id')
+            : null;
+
+        return [
+            'code' => $ocupado ? null : $codigo,
+            'type' => 'good',
+            'name' => mb_substr($descripcion, 0, 200),
+            'unit_of_measure' => 'unit',
+            'default_purchase_price' => round($costo, 2),
+            'default_sale_price' => 0,
+            'default_purchase_tax_id' => array_key_exists($impuesto ?? 0, TaxOptions::taxes('purchase')) ? $impuesto : null,
+            'default_sale_tax_id' => array_key_exists($impuesto ?? 0, TaxOptions::taxes('sale')) ? $impuesto : null,
+            'track_inventory' => true,
+        ];
+    }
+
+    /** @param  array<string, mixed>  $data */
+    protected static function crearProducto(array $data): int
+    {
+        abort_unless((bool) auth()->user()?->can('products.manage'), 403);
+
+        return Product::create([
+            ...$data,
+            'company_id' => (int) auth()->user()->company_id,
+            'is_purchasable' => true,
+            'is_sellable' => $data['type'] !== 'consumable',
+            'active' => true,
+        ])->id;
     }
 
     /**
