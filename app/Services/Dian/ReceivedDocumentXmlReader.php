@@ -34,7 +34,18 @@ class ReceivedDocumentXmlReader extends DianApiClient
     {
         $dom = new DOMDocument;
 
-        if (! @$dom->loadXML($xml, LIBXML_NONET)) {
+        // El XML llega de la DIAN y a veces no es legible: eso es un caso
+        // previsto, no un incidente. `@` silencia la salida pero el warning
+        // igual llega al manejador de errores, así que PHPUnit marca WARN en
+        // la prueba que a propósito le pasa basura. Con los errores internos
+        // de libxml el fallo se queda donde corresponde: en el valor de
+        // retorno.
+        $erroresPropios = libxml_use_internal_errors(true);
+        $legible = $dom->loadXML($xml, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($erroresPropios);
+
+        if (! $legible || ! $dom->documentElement) {
             return null;
         }
 
