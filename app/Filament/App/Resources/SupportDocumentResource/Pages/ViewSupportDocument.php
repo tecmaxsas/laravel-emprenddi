@@ -4,10 +4,12 @@ namespace App\Filament\App\Resources\SupportDocumentResource\Pages;
 
 use App\Filament\App\Resources\SupportDocumentResource;
 use App\Models\PurchaseInvoice;
+use App\Models\SupportDocumentNote;
 use App\Services\Dian\DianDocumentDownloader;
 use App\Services\Dian\SupportDocumentSender;
 use App\Services\Dian\SupportDocumentUblBuilder;
 use App\Services\Purchases\PurchaseInvoiceEngine;
+use App\Services\Purchases\SupportDocumentNoteEngine;
 use App\Services\Purchases\SupportDocumentNumberer;
 use App\Support\CashSessionGate;
 use App\Support\PaymentAccountResolver;
@@ -139,6 +141,100 @@ class ViewSupportDocument extends ViewRecord
                     }
                 }),
 
+            Actions\Action::make('notaAjuste')
+                ->label('Nota de ajuste')
+                ->icon('heroicon-o-document-minus')
+                ->color('warning')
+                ->visible(fn (PurchaseInvoice $record) => $record->isPosted()
+                    && $record->dian_status === PurchaseInvoice::DIAN_ACCEPTED
+                    && ! app(SupportDocumentNoteEngine::class)->enCurso($record)
+                    && auth()->user()?->can('support_documents.post'))
+                ->modalHeading('Nota de ajuste a la DIAN')
+                ->modalDescription('Es la única forma de anular o corregir un documento soporte ya aceptado. '
+                    .'Se envía de una vez y, al aceptarla la DIAN, se contabiliza. No se puede deshacer.')
+                ->modalSubmitActionLabel('Enviar a la DIAN')
+                ->fillForm(fn (PurchaseInvoice $record) => ['lineas' => $this->lineasAjustables($record)])
+                ->form([
+                    Forms\Components\Select::make('motivo')
+                        ->label('Motivo')
+                        ->options(SupportDocumentNote::REASONS)
+                        ->native(false)->required()->live()
+                        ->helperText(fn (Forms\Get $get) => match ((int) $get('motivo')) {
+                            SupportDocumentNote::ANULACION => 'Anula todo el documento: reversa el asiento y saca del inventario lo que entró.',
+                            SupportDocumentNote::DEVOLUCION => 'Escribe cuánto se devuelve de cada línea. Lo de inventario sale de la sede.',
+                            3, 4, 5 => 'Escribe cuánto se REBAJA, no el precio nuevo. La DIAN no recibe notas que aumenten el valor.',
+                            default => null,
+                        }),
+                    Forms\Components\Repeater::make('lineas')
+                        ->label('Líneas')
+                        ->visible(fn (Forms\Get $get) => filled($get('motivo'))
+                            && (int) $get('motivo') !== SupportDocumentNote::ANULACION)
+                        ->addable(false)->deletable(false)->reorderable(false)
+                        ->columns(['default' => 1, 'sm' => 4])
+                        ->schema([
+                            Forms\Components\Hidden::make('line_id'),
+                            Forms\Components\TextInput::make('detalle')->label('Línea')
+                                ->disabled()->dehydrated(false)->columnSpan(['default' => 1, 'sm' => 2]),
+                            Forms\Components\TextInput::make('quantity')->label('Cantidad')
+                                ->numeric()->minValue(0)
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
+                                ->helperText('Vacío = no se ajusta'),
+                            Forms\Components\TextInput::make('unit_value')->label('Rebaja por unidad, sin IVA')
+                                ->numeric()->minValue(0)->prefix('$')
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
+                                ->visible(fn (Forms\Get $get) => (int) $get('../../motivo') !== SupportDocumentNote::DEVOLUCION),
+                        ]),
+                    Forms\Components\Textarea::make('notas')
+                        ->label('Explicación (opcional)')
+                        ->minLength(15)->maxLength(5000)->rows(2)
+                        ->helperText('Viaja a la DIAN. Mínimo 15 caracteres.'),
+                ])
+                ->action(fn (PurchaseInvoice $record, array $data) => $this->conLaNota(
+                    fn () => app(SupportDocumentNoteEngine::class)->emitir(
+                        $record, (int) $data['motivo'], array_values($data['lineas'] ?? []), $data['notas'] ?? null), $record)),
+
+            Actions\Action::make('terminarNota')
+                ->label('Terminar nota')
+                ->icon('heroicon-o-arrow-path')
+                ->color('warning')
+                ->visible(fn (PurchaseInvoice $record) => $record->isPosted()
+                    && app(SupportDocumentNoteEngine::class)->enCurso($record)
+                    && auth()->user()?->can('support_documents.post'))
+                ->requiresConfirmation()
+                ->modalHeading('Terminar la nota de ajuste')
+                ->modalDescription('Quedó a medias. Se consulta o se reenvía la misma nota, con su mismo número, y si la DIAN la aceptó se contabiliza.')
+                ->modalSubmitActionLabel('Continuar')
+                ->action(fn (PurchaseInvoice $record) => $this->conLaNota(function () use ($record) {
+                    $motor = app(SupportDocumentNoteEngine::class);
+                    $nota = $motor->enCurso($record) ?? throw new \RuntimeException('Ya no hay ninguna nota pendiente.');
+
+                    return $motor->reintentar($nota);
+                }, $record)),
+
+            Actions\Action::make('pdfNota')
+                ->label('PDF de la nota')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('gray')
+                ->visible(fn (PurchaseInvoice $record) => $this->notasDe($record)->contains(fn ($n) => $n->isAccepted()))
+                ->fillForm(fn (PurchaseInvoice $record) => ['nota' => $this->notasDe($record)->first(fn ($n) => $n->isAccepted())?->id])
+                ->form([
+                    Forms\Components\Select::make('nota')->label('Nota')->native(false)->required()
+                        ->options(fn (PurchaseInvoice $record) => $this->notasDe($record)
+                            ->filter(fn ($n) => $n->isAccepted())
+                            ->mapWithKeys(fn ($n) => [$n->id => $n->fullNumber().' — '.$n->reasonLabel()])->all()),
+                ])
+                ->modalSubmitActionLabel('Descargar')
+                ->action(function (PurchaseInvoice $record, array $data) {
+                    try {
+                        $pdf = app(DianDocumentDownloader::class)->pdf($this->notasDe($record)->firstWhere('id', (int) $data['nota'])
+                            ?? throw new \RuntimeException('Esa nota no es de este documento.'));
+
+                        return response()->streamDownload(fn () => print($pdf['contents']), $pdf['filename']);
+                    } catch (\Throwable $e) {
+                        Notification::make()->danger()->title('No se pudo descargar')->body($e->getMessage())->send();
+                    }
+                }),
+
             // Sin esto, uno rechazado por un dato de las líneas no tenía salida.
             Actions\Action::make('corregir')
                 ->label('Corregir')
@@ -186,9 +282,43 @@ class ViewSupportDocument extends ViewRecord
         ).($ica > 0 ? ' El ReteICA de '.$pesos($ica).' no se reporta: la DIAN no lo recibe en este documento.' : '');
     }
 
-    /** @param  callable(): array{ok: bool, message: string}  $llamada */
-    protected function conLaDian(callable $llamada, PurchaseInvoice $record): void
+    /** Las notas ya enviadas, la más reciente primero. */
+    protected function notasDe(PurchaseInvoice $record): \Illuminate\Support\Collection
     {
+        return SupportDocumentNote::query()->where('purchase_invoice_id', $record->id)
+            ->whereNotNull('dian_status')->latest('id')->get();
+    }
+
+    /** @return list<array<string, mixed>> */
+    protected function lineasAjustables(PurchaseInvoice $record): array
+    {
+        $disponible = app(SupportDocumentNoteEngine::class)->disponible($record);
+
+        return $record->lines
+            ->filter(fn ($l) => ($disponible[$l->id] ?? 0) > 0)
+            ->map(fn ($l) => [
+                'line_id' => $l->id,
+                'detalle' => sprintf('%s — %s und., $ %s por ajustar', $l->description,
+                    rtrim(rtrim(number_format((float) $l->quantity, 2, ',', '.'), '0'), ','),
+                    number_format($disponible[$l->id], 2, ',', '.')),
+                'quantity' => null,
+                'unit_value' => null,
+            ])->values()->all();
+    }
+
+    /** @param  callable(): array{ok: bool, message: string}  $llamada */
+    protected function conLaNota(callable $llamada, PurchaseInvoice $record): void
+    {
+        $this->conLaDian($llamada, $record, 'Nota de ajuste aceptada', 'La nota de ajuste no quedó lista');
+    }
+
+    /** @param  callable(): array{ok: bool, message: string}  $llamada */
+    protected function conLaDian(
+        callable $llamada,
+        PurchaseInvoice $record,
+        string $siAcepta = 'Aceptado por la DIAN',
+        string $siNo = 'La DIAN no ha aceptado el documento',
+    ): void {
         try {
             $r = $llamada();
             $ok = $r['ok'];
@@ -199,7 +329,7 @@ class ViewSupportDocument extends ViewRecord
         }
 
         $aviso = Notification::make()
-            ->title($ok ? 'Aceptado por la DIAN' : 'La DIAN no ha aceptado el documento')
+            ->title($ok ? $siAcepta : $siNo)
             ->body($mensaje);
 
         ($ok ? $aviso->success() : $aviso->danger()->persistent())->send();
@@ -400,6 +530,34 @@ class ViewSupportDocument extends ViewRecord
                         ->label('Lo que respondió')
                         ->visible(fn (PurchaseInvoice $record) => filled($record->dian_error_message))
                         ->columnSpanFull(),
+                ]),
+
+            Infolists\Components\Section::make('Notas de ajuste')
+                ->visible(fn (PurchaseInvoice $record) => $this->notasDe($record)->isNotEmpty())
+                ->schema([
+                    Infolists\Components\RepeatableEntry::make('notas_ajuste')
+                        ->label('')
+                        ->state(fn (PurchaseInvoice $record) => $this->notasDe($record)->map(fn (SupportDocumentNote $n) => [
+                            'numero' => $n->fullNumber(),
+                            'motivo' => $n->reasonLabel(),
+                            'total' => $n->total,
+                            'estado' => $n->isAccepted() && ! $n->applied_at
+                                ? 'Aceptada, falta contabilizar'
+                                : (PurchaseInvoice::DIAN_STATUSES[$n->dian_status] ?? $n->dian_status),
+                            'respuesta' => $n->dian_error_message,
+                        ])->all())
+                        ->schema([
+                            Infolists\Components\TextEntry::make('numero')->label('Número')->fontFamily('mono'),
+                            Infolists\Components\TextEntry::make('motivo')->label('Motivo'),
+                            Infolists\Components\TextEntry::make('total')->label('Valor')->money('COP'),
+                            Infolists\Components\TextEntry::make('estado')->label('Estado')->badge()
+                                ->color(fn (?string $state) => match ($state) {
+                                    'Aceptado por DIAN' => 'success', 'Rechazado' => 'danger', default => 'warning',
+                                }),
+                            Infolists\Components\TextEntry::make('respuesta')->label('Lo que respondió')
+                                ->placeholder('—')->columnSpanFull(),
+                        ])
+                        ->columns(['default' => 2, 'xl' => 4]),
                 ]),
 
             Infolists\Components\Section::make('Asiento contable')

@@ -92,6 +92,7 @@ class CompanyDataReset
             ['table' => 'product_serials',            'company_column' => 'company_id'],
             ['table' => 'warranties',                 'company_column' => 'company_id'],
             ['table' => 'sale_invoices',              'company_column' => 'company_id'],
+            ['table' => 'support_document_notes',     'company_column' => 'company_id'],
             ['table' => 'purchase_invoices',          'company_column' => 'company_id'],
             ['table' => 'purchase_returns',           'company_column' => 'company_id'],
             ['table' => 'credit_debit_notes',         'company_column' => 'company_id'],

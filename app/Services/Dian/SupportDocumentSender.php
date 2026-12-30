@@ -4,12 +4,14 @@ namespace App\Services\Dian;
 
 use App\Models\Dian\CompanyConfig;
 use App\Models\PurchaseInvoice;
+use App\Models\SupportDocumentNote;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 /**
- * Envía a la DIAN un documento soporte contabilizado y guarda lo que contestó.
+ * Envía a la DIAN un documento soporte, o su nota de ajuste, y guarda lo que
+ * contestó.
  *
  * El CUDS —el equivalente del CUFE— se guarda en la columna `cufe`, y solo
  * cuando la DIAN lo aceptó o cuando no se sabe qué pasó: `cufe` lleno bloquea
@@ -27,7 +29,29 @@ class SupportDocumentSender
     /** @return array{ok: bool, message: string} */
     public function send(PurchaseInvoice $documento): array
     {
-        $candado = Cache::lock('dian-ds:'.$documento->id, 120);
+        return $this->transmitir($documento, function (CarbonInterface $emision) use ($documento) {
+            $this->validar($documento);
+
+            return $this->builder->build($documento, $emision);
+        }, fn (DianApiClient $api, array $payload) => $api->sendSupportDocument($payload));
+    }
+
+    /**
+     * Solo transmite. Quien valida la nota y la contabiliza al ser aceptada es
+     * SupportDocumentNoteEngine.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function sendNote(SupportDocumentNote $nota): array
+    {
+        return $this->transmitir($nota, fn (CarbonInterface $emision) => $this->builder->buildNote($nota, $emision),
+            fn (DianApiClient $api, array $payload) => $api->sendSupportDocumentNote($payload));
+    }
+
+    /** @return array{ok: bool, message: string} */
+    private function transmitir(PurchaseInvoice|SupportDocumentNote $documento, callable $armar, callable $enviar): array
+    {
+        $candado = Cache::lock('dian-ds:'.$documento->getTable().':'.$documento->id, 120);
 
         if (! $candado->get()) {
             throw new RuntimeException('Este documento ya se está enviando. Espera un momento.');
@@ -35,9 +59,9 @@ class SupportDocumentSender
 
         try {
             $documento->refresh();
-            $config = $this->validar($documento);
+            $config = $this->configDeProduccion($documento);
             $emision = $this->fechaDeEmision($documento);
-            $payload = $this->builder->build($documento, $emision);
+            $payload = $armar($emision);
 
             $documento->update([
                 'dian_status' => PurchaseInvoice::DIAN_SENT,
@@ -46,7 +70,7 @@ class SupportDocumentSender
                 'dian_error_message' => null,
             ]);
 
-            return $this->procesar($documento, (new DianApiClient($config))->sendSupportDocument($payload));
+            return $this->procesar($documento, $enviar(new DianApiClient($config), $payload));
         } finally {
             $candado->release();
         }
@@ -57,7 +81,7 @@ class SupportDocumentSender
      *
      * @return array{ok: bool, message: string}
      */
-    public function consultar(PurchaseInvoice $documento): array
+    public function consultar(PurchaseInvoice|SupportDocumentNote $documento): array
     {
         if (! $documento->cufe) {
             throw new RuntimeException('No quedó CUDS de ese envío, así que no hay con qué consultar. Vuelve a enviarlo.');
@@ -77,7 +101,7 @@ class SupportDocumentSender
         return $this->guardarResultado($documento, $dian, $documento->cufe, $documento->dian_response ?? []);
     }
 
-    private function validar(PurchaseInvoice $documento): CompanyConfig
+    private function validar(PurchaseInvoice $documento): void
     {
         if (! $documento->isSupportDocument()) {
             throw new RuntimeException('Solo se envían documentos soporte.');
@@ -86,7 +110,10 @@ class SupportDocumentSender
         if (! $documento->isPosted()) {
             throw new RuntimeException('Contabiliza el documento antes de enviarlo a la DIAN.');
         }
+    }
 
+    private function configDeProduccion(PurchaseInvoice|SupportDocumentNote $documento): CompanyConfig
+    {
         if ($documento->dian_status === PurchaseInvoice::DIAN_ACCEPTED) {
             throw new RuntimeException('La DIAN ya aceptó este documento.');
         }
@@ -100,7 +127,7 @@ class SupportDocumentSender
         return $config;
     }
 
-    private function config(PurchaseInvoice $documento): CompanyConfig
+    private function config(PurchaseInvoice|SupportDocumentNote $documento): CompanyConfig
     {
         $config = CompanyConfig::query()->where('company_id', $documento->company_id)->first();
 
@@ -116,7 +143,7 @@ class SupportDocumentSender
      * que quedó sin respuesta se repiten, para que el CUDS sea el mismo y se
      * pueda reconocer el documento si la DIAN sí lo había recibido.
      */
-    private function fechaDeEmision(PurchaseInvoice $documento): CarbonInterface
+    private function fechaDeEmision(PurchaseInvoice|SupportDocumentNote $documento): CarbonInterface
     {
         return $documento->dian_status === PurchaseInvoice::DIAN_SENT && $documento->dian_sent_at?->isToday()
             ? $documento->dian_sent_at
@@ -124,7 +151,7 @@ class SupportDocumentSender
     }
 
     /** @return array{ok: bool, message: string} */
-    private function procesar(PurchaseInvoice $documento, array $r): array
+    private function procesar(PurchaseInvoice|SupportDocumentNote $documento, array $r): array
     {
         $datos = array_diff_key($r['data'] ?? [], array_flip(self::PESADOS));
 
@@ -159,7 +186,7 @@ class SupportDocumentSender
     }
 
     /** @return array{ok: bool, message: string} */
-    private function guardarResultado(PurchaseInvoice $documento, array $dian, ?string $cuds, array $datos): array
+    private function guardarResultado(PurchaseInvoice|SupportDocumentNote $documento, array $dian, ?string $cuds, array $datos): array
     {
         $reglas = DianErrorReader::reglas($dian);
         $codigo = DianErrorReader::texto($dian['StatusCode'] ?? null);
@@ -175,7 +202,8 @@ class SupportDocumentSender
                 'dian_response' => $datos,
             ]);
 
-            return ['ok' => true, 'message' => 'La DIAN aceptó el documento soporte '.$documento->fullNumber().'.'];
+            return ['ok' => true, 'message' => 'La DIAN aceptó '.($documento instanceof SupportDocumentNote ? 'la nota de ajuste ' : 'el documento soporte ')
+                .$documento->fullNumber().'.'];
         }
 
         // Regla 90: la DIAN ya lo tenía de un intento anterior. No es un rechazo.
@@ -200,7 +228,7 @@ class SupportDocumentSender
     }
 
     /** @return array{ok: bool, message: string} */
-    private function rechazar(PurchaseInvoice $documento, string $motivo, array $datos, ?string $codigo = null): array
+    private function rechazar(PurchaseInvoice|SupportDocumentNote $documento, string $motivo, array $datos, ?string $codigo = null): array
     {
         $documento->update([
             'dian_status' => PurchaseInvoice::DIAN_REJECTED,

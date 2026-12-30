@@ -3,6 +3,8 @@
 namespace App\Services\Dian;
 
 use App\Models\Dian\CompanyConfig;
+use App\Models\Dian\Resolution;
+use App\Services\Purchases\SupportDocumentNoteEngine;
 use App\Services\Purchases\SupportDocumentNumberer;
 use RuntimeException;
 
@@ -17,6 +19,8 @@ class SupportDocumentActivator
     private const PRODUCCION = 'https://vpfe.dian.gov.co/WcfDianCustomerServices.svc';
 
     private const HABILITACION = 'https://vpfe-hab.dian.gov.co/WcfDianCustomerServices.svc';
+
+    private const PREFIJO_NOTAS = 'NDS';
 
     public function __construct(protected SupportDocumentNumberer $numeracion) {}
 
@@ -71,6 +75,32 @@ class SupportDocumentActivator
             'date_from' => $resolucion->date_from?->format('Y-m-d'),
             'date_to' => $resolucion->date_to?->format('Y-m-d'),
         ]));
+
+        // La nota de ajuste no lleva resolución de la DIAN, solo un prefijo y un
+        // rango propios que el proveedor necesita conocer.
+        $notas = Resolution::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('document_type_id', SupportDocumentNoteEngine::TIPO_DIAN)
+            ->where('active', true)->latest('id')->first()
+            ?? new Resolution([
+                'company_id' => $companyId,
+                'kind' => Resolution::KIND_ELECTRONIC,
+                'document_type_id' => SupportDocumentNoteEngine::TIPO_DIAN,
+                'document_type_name' => Resolution::DOCUMENT_TYPES[SupportDocumentNoteEngine::TIPO_DIAN],
+                'prefix' => self::PREFIJO_NOTAS,
+                'range_from' => 1,
+                'range_to' => 99999999,
+                'active' => true,
+            ]);
+
+        $hechos['notas de ajuste'] = $this->exigir('notas de ajuste', $api->saveResolution([
+            'type_document_id' => SupportDocumentNoteEngine::TIPO_DIAN,
+            'prefix' => $notas->prefix,
+            'resolution' => $notas->resolution_number,
+            'from' => (int) $notas->range_from,
+            'to' => (int) $notas->range_to,
+        ]));
+        $notas->save();
 
         return $hechos;
     }

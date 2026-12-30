@@ -4,6 +4,7 @@ namespace App\Services\Dian;
 
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceLine;
+use App\Models\SupportDocumentNote;
 use App\Models\ThirdParty;
 use App\Support\DianDvCalculator;
 use Carbon\CarbonInterface;
@@ -30,6 +31,9 @@ class SupportDocumentUblBuilder
     private const ACUMULADO_SEMANAL = 2;
 
     private const DIAS_ACUMULADO = 6;
+
+    /** El anexo define la nota de texto libre de 15 a 5000 caracteres. */
+    private const NOTA_MINIMA = 15;
 
     private const TIPO_NIT = 6;
 
@@ -64,7 +68,7 @@ class SupportDocumentUblBuilder
                 ->map(fn ($linea) => $this->linea($linea, $documento, $emision))->values()->all(),
         ];
 
-        if (filled($documento->notes)) {
+        if (mb_strlen((string) $documento->notes) >= self::NOTA_MINIMA) {
             $payload['notes'] = $documento->notes;
         }
 
@@ -73,6 +77,82 @@ class SupportDocumentUblBuilder
         }
 
         return $payload;
+    }
+
+    /**
+     * La nota de ajuste. No lleva retenciones —el anexo no las admite aquí— ni
+     * fecha de compra por línea.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildNote(SupportDocumentNote $nota, CarbonInterface $emision): array
+    {
+        $documento = $nota->supportDocument()->with(['lines.product', 'lines.tax', 'supplier'])->firstOrFail();
+
+        if ($faltantes = $this->faltantesDelVendedor($documento->supplier)) {
+            throw new RuntimeException(implode(' ', $faltantes));
+        }
+
+        $ajustado = $nota->esAnulacion() ? $documento : $this->soloLoAjustado($documento, $nota->lines ?? []);
+
+        $payload = [
+            'type_document_id' => 13,
+            'type_operation_id' => self::RESIDENTE,
+            'prefix' => $nota->prefix,
+            'number' => (int) $nota->number,
+            'date' => $emision->format('Y-m-d'),
+            'time' => $emision->format('H:i:s'),
+            'sendmail' => false,
+            'discrepancyresponsecode' => $nota->reason_code,
+            'discrepancyresponsedescription' => $nota->reasonLabel(),
+            'billing_reference' => [
+                'number' => $documento->prefix.$documento->number,
+                'uuid' => $documento->cufe,
+                // La fecha con que viajó, que no siempre es la de la compra.
+                'issue_date' => $documento->dian_sent_at->format('Y-m-d'),
+            ],
+            'seller' => $this->vendedor($documento->supplier),
+            'payment_form' => [
+                'payment_form_id' => 1,
+                'payment_method_id' => 1,
+                'payment_due_date' => $emision->format('Y-m-d'),
+                'duration_measure' => 0,
+            ],
+            'tax_totals' => $this->impuestos($ajustado),
+            'legal_monetary_totals' => $this->totales($ajustado),
+            'credit_note_lines' => $ajustado->lines->map(fn ($linea) => array_diff_key(
+                $this->linea($linea, $documento, $emision),
+                array_flip(['type_generation_transmition_id', 'start_date']),
+            ))->values()->all(),
+        ];
+
+        if (mb_strlen((string) $nota->notes) >= self::NOTA_MINIMA) {
+            $payload['notes'] = $nota->notes;
+        }
+
+        if ($nota->dianResolution?->resolution_number) {
+            $payload['resolution_number'] = $nota->dianResolution->resolution_number;
+        }
+
+        return $payload;
+    }
+
+    /** Copia sin guardar del documento, solo con las líneas y valores ajustados. */
+    private function soloLoAjustado(PurchaseInvoice $documento, array $ajustes): PurchaseInvoice
+    {
+        $lineas = collect($ajustes)->map(function (array $a) use ($documento) {
+            $original = $documento->lines->firstWhere('id', $a['line_id']);
+
+            return $original->replicate()->fill([
+                'quantity' => $a['quantity'],
+                'unit_cost' => $a['unit_value'],
+                'subtotal' => $a['base'],
+                'discount_amount' => 0,
+                'tax_amount' => $a['tax'],
+            ])->setRelation('product', $original->product)->setRelation('tax', $original->tax);
+        });
+
+        return $documento->replicate()->setRelation('lines', $documento->lines->make($lineas));
     }
 
     /**

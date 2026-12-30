@@ -47,6 +47,7 @@ class Resolution extends Model
         5 => 'Nota Débito',
         9 => 'Nómina Electrónica',
         11 => 'Documento Soporte',
+        13 => 'Nota de Ajuste (Doc. Soporte)',
     ];
 
     /**
@@ -64,7 +65,7 @@ class Resolution extends Model
      * respondía «La resolución no está configurada» y no había forma de
      * relacionar ese mensaje con una asignación que nadie sabía que hacía falta.
      */
-    public const DOCUMENT_TYPES_GLOBALES = [4, 5, 9, 11];
+    public const DOCUMENT_TYPES_GLOBALES = [4, 5, 9, 11, 13];
 
     /**
      * Número de la resolución del set de habilitación, la misma para todos los

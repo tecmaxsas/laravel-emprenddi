@@ -164,6 +164,12 @@ class DianApiClient
         return $this->request('post', '/api/ubl2.1/support-document', $payload);
     }
 
+    /** Envía una nota de ajuste a un documento soporte. */
+    public function sendSupportDocumentNote(array $payload): array
+    {
+        return $this->request('post', '/api/ubl2.1/sd-credit-note', $payload);
+    }
+
     /** Software del documento soporte. Ver SupportDocumentActivator: las URL no son opcionales. */
     public function saveSupportDocumentSoftware(array $payload): array
     {
