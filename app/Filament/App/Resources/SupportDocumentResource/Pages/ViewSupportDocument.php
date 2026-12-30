@@ -4,7 +4,11 @@ namespace App\Filament\App\Resources\SupportDocumentResource\Pages;
 
 use App\Filament\App\Resources\SupportDocumentResource;
 use App\Models\PurchaseInvoice;
+use App\Services\Dian\DianDocumentDownloader;
+use App\Services\Dian\SupportDocumentSender;
+use App\Services\Dian\SupportDocumentUblBuilder;
 use App\Services\Purchases\PurchaseInvoiceEngine;
+use App\Services\Purchases\SupportDocumentNumberer;
 use App\Support\CashSessionGate;
 use App\Support\PaymentAccountResolver;
 use App\Support\PaymentMethodOptions;
@@ -14,6 +18,7 @@ use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Support\Facades\DB;
 
 class ViewSupportDocument extends ViewRecord
 {
@@ -93,7 +98,113 @@ class ViewSupportDocument extends ViewRecord
                         ->visible(fn (Forms\Get $get) => (bool) $get('pagar_ahora')),
                 ])
                 ->action(fn (PurchaseInvoice $record, array $data) => $this->contabilizar($record, $data)),
+
+            Actions\Action::make('enviarDian')
+                ->label(fn (PurchaseInvoice $record) => $record->dian_status ? 'Reenviar a la DIAN' : 'Enviar a la DIAN')
+                ->icon('heroicon-o-paper-airplane')
+                ->color('info')
+                ->visible(fn (PurchaseInvoice $record) => $record->isPosted()
+                    && $record->dian_status !== PurchaseInvoice::DIAN_ACCEPTED
+                    && ! ($record->dian_status === PurchaseInvoice::DIAN_SENT && $record->cufe)
+                    && auth()->user()?->can('support_documents.post'))
+                ->requiresConfirmation()
+                ->modalHeading('Enviar documento soporte a la DIAN')
+                ->modalDescription(fn (PurchaseInvoice $record) => $this->resumenDelEnvio($record))
+                ->modalSubmitActionLabel('Enviar')
+                ->action(fn (PurchaseInvoice $record) => $this->conLaDian(
+                    fn () => app(SupportDocumentSender::class)->send($record), $record)),
+
+            Actions\Action::make('consultarDian')
+                ->label('Consultar estado')
+                ->icon('heroicon-o-magnifying-glass')
+                ->color('info')
+                ->visible(fn (PurchaseInvoice $record) => $record->dian_status === PurchaseInvoice::DIAN_SENT
+                    && $record->cufe
+                    && auth()->user()?->can('support_documents.post'))
+                ->action(fn (PurchaseInvoice $record) => $this->conLaDian(
+                    fn () => app(SupportDocumentSender::class)->consultar($record), $record)),
+
+            Actions\Action::make('pdfDian')
+                ->label('PDF de la DIAN')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('gray')
+                ->visible(fn (PurchaseInvoice $record) => $record->dian_status === PurchaseInvoice::DIAN_ACCEPTED)
+                ->action(function (PurchaseInvoice $record) {
+                    try {
+                        $pdf = app(DianDocumentDownloader::class)->pdf($record);
+
+                        return response()->streamDownload(fn () => print($pdf['contents']), $pdf['filename']);
+                    } catch (\Throwable $e) {
+                        Notification::make()->danger()->title('No se pudo descargar')->body($e->getMessage())->send();
+                    }
+                }),
+
+            // Sin esto, uno rechazado por un dato de las líneas no tenía salida.
+            Actions\Action::make('corregir')
+                ->label('Corregir')
+                ->icon('heroicon-o-pencil-square')
+                ->color('warning')
+                ->visible(fn (PurchaseInvoice $record) => $record->isPosted()
+                    && ! in_array($record->dian_status, [PurchaseInvoice::DIAN_ACCEPTED, PurchaseInvoice::DIAN_SENT], true)
+                    && auth()->user()?->can('support_documents.post'))
+                ->disabled(fn (PurchaseInvoice $record) => app(PurchaseInvoiceEngine::class)->porQueNoSePuedeEditar($record) !== null)
+                ->tooltip(fn (PurchaseInvoice $record) => app(PurchaseInvoiceEngine::class)->porQueNoSePuedeEditar($record))
+                ->requiresConfirmation()
+                ->modalHeading('Devolver a borrador para corregirlo')
+                ->modalDescription('Se deshacen el asiento y LOS PAGOS. Conserva su número. Después hay que '
+                    .'contabilizarlo y registrar el pago otra vez.')
+                ->modalSubmitActionLabel('Devolver a borrador')
+                ->action(function (PurchaseInvoice $record) {
+                    try {
+                        app(PurchaseInvoiceEngine::class)->prepararParaEditar($record);
+                        $this->redirect(SupportDocumentResource::getUrl('edit', ['record' => $record]));
+                    } catch (\Throwable $e) {
+                        Notification::make()->danger()->title('No se puede corregir')
+                            ->body($e->getMessage())->persistent()->send();
+                    }
+                }),
         ];
+    }
+
+    /** Lo que se va a reportar, o lo que falta para poder hacerlo. */
+    protected function resumenDelEnvio(PurchaseInvoice $record): string
+    {
+        $faltan = app(SupportDocumentUblBuilder::class)->faltantes($record, now());
+
+        if ($faltan !== []) {
+            return 'Todavía no se puede enviar. '.implode(' ', $faltan);
+        }
+
+        $pesos = fn ($v) => '$ '.number_format((float) $v, 2, ',', '.');
+        $ica = (float) $record->retentions->where('tax_type', 'ica_withholding')->sum('amount');
+
+        return sprintf('%s de %s por %s, con %s en retenciones. Una vez aceptado no se puede editar.',
+            $record->fullNumber(),
+            $record->supplier?->name,
+            $pesos($record->total),
+            $pesos((float) $record->retention_total - $ica),
+        ).($ica > 0 ? ' El ReteICA de '.$pesos($ica).' no se reporta: la DIAN no lo recibe en este documento.' : '');
+    }
+
+    /** @param  callable(): array{ok: bool, message: string}  $llamada */
+    protected function conLaDian(callable $llamada, PurchaseInvoice $record): void
+    {
+        try {
+            $r = $llamada();
+            $ok = $r['ok'];
+            $mensaje = $r['message'];
+        } catch (\Throwable $e) {
+            $ok = false;
+            $mensaje = $e->getMessage();
+        }
+
+        $aviso = Notification::make()
+            ->title($ok ? 'Aceptado por la DIAN' : 'La DIAN no ha aceptado el documento')
+            ->body($mensaje);
+
+        ($ok ? $aviso->success() : $aviso->danger()->persistent())->send();
+
+        $this->redirect(SupportDocumentResource::getUrl('view', ['record' => $record]));
     }
 
     /** @param  array<string, mixed>  $data */
@@ -102,7 +213,12 @@ class ViewSupportDocument extends ViewRecord
         $motor = app(PurchaseInvoiceEngine::class);
 
         try {
-            $document = $motor->post($record);
+            // Juntos: si contabilizar falla, el número de la resolución no se gasta.
+            $document = DB::transaction(function () use ($motor, $record) {
+                app(SupportDocumentNumberer::class)->asignarResolucion($record);
+
+                return $motor->post($record);
+            });
         } catch (\Throwable $e) {
             Notification::make()
                 ->danger()
@@ -260,6 +376,30 @@ class ViewSupportDocument extends ViewRecord
                         ->state(fn (PurchaseInvoice $record) => $record->balance)
                         ->money('COP')
                         ->weight('semibold'),
+                ]),
+
+            Infolists\Components\Section::make('DIAN')
+                ->visible(fn (PurchaseInvoice $record) => $record->dian_status !== null)
+                ->columns(['default' => 1, 'sm' => 2])
+                ->schema([
+                    Infolists\Components\TextEntry::make('dian_status')
+                        ->label('Estado')
+                        ->formatStateUsing(fn (string $state) => PurchaseInvoice::DIAN_STATUSES[$state] ?? $state)
+                        ->badge()
+                        ->color(fn (string $state) => match ($state) {
+                            'accepted' => 'success', 'rejected' => 'danger', default => 'warning',
+                        }),
+                    Infolists\Components\TextEntry::make('dian_sent_at')->label('Enviado')->dateTime('Y-m-d H:i'),
+                    Infolists\Components\TextEntry::make('cufe')
+                        ->label('CUDS')
+                        ->visible(fn (PurchaseInvoice $record) => filled($record->cufe))
+                        ->url(fn (PurchaseInvoice $record) => $record->qr_url, shouldOpenInNewTab: true)
+                        ->copyable()
+                        ->columnSpanFull(),
+                    Infolists\Components\TextEntry::make('dian_error_message')
+                        ->label('Lo que respondió')
+                        ->visible(fn (PurchaseInvoice $record) => filled($record->dian_error_message))
+                        ->columnSpanFull(),
                 ]),
 
             Infolists\Components\Section::make('Asiento contable')

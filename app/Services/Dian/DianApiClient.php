@@ -158,6 +158,26 @@ class DianApiClient
         return $this->request('post', '/api/ubl2.1/debit-note', $payload);
     }
 
+    /** Envía un documento soporte en adquisiciones a no obligados a facturar. */
+    public function sendSupportDocument(array $payload): array
+    {
+        return $this->request('post', '/api/ubl2.1/support-document', $payload);
+    }
+
+    /** Software del documento soporte. Ver SupportDocumentActivator: las URL no son opcionales. */
+    public function saveSupportDocumentSoftware(array $payload): array
+    {
+        return $this->request('put', '/api/ubl2.1/config/softwaresupportdocument', $payload);
+    }
+
+    /** Ambiente del documento soporte, sin tocar los demás. */
+    public function setSupportDocumentEnvironment(int $environment): array
+    {
+        return $this->request('put', '/api/ubl2.1/config/environment', [
+            'support_document_type_environment_id' => $environment,
+        ]);
+    }
+
     /**
      * Trae el catalogo maestro de apidian: municipios, tipos de contrato,
      * tipos de trabajador, deducciones de ley y demas.

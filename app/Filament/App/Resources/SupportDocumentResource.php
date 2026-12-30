@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\PurchaseInvoice;
 use App\Models\Tax;
 use App\Models\ThirdParty;
+use App\Services\Purchases\SupportDocumentNumberer;
 use App\Support\ProductOptions;
 use App\Support\RetentionBase;
 use App\Support\TaxOptions;
@@ -24,8 +25,8 @@ use Illuminate\Support\HtmlString;
 /**
  * Documento Soporte en adquisiciones. Comparte la tabla y la lógica
  * contable de PurchaseInvoice (kind = support_document): se contabiliza
- * con el mismo PurchaseInvoiceEngine. La transmisión electrónica a DIAN
- * se cablea en una iteración posterior.
+ * con el mismo PurchaseInvoiceEngine y se transmite a la DIAN desde la
+ * ficha, con SupportDocumentSender.
  */
 class SupportDocumentResource extends Resource
 {
@@ -72,7 +73,11 @@ class SupportDocumentResource extends Resource
                         ->label('Prefijo')
                         ->default('DS')
                         ->maxLength(10)
-                        ->required(),
+                        ->required()
+                        ->readOnly(fn () => self::prefijoDian() !== null)
+                        ->helperText(fn () => ($p = self::prefijoDian())
+                            ? "Provisional: al contabilizar toma el siguiente número de tu resolución {$p}."
+                            : null),
 
                     Forms\Components\TextInput::make('number')
                         ->label('Número')
@@ -321,6 +326,13 @@ class SupportDocumentResource extends Resource
                 ->rows(2)
                 ->columnSpanFull(),
         ]);
+    }
+
+    /** El prefijo de la resolución de documento soporte, si la empresa tiene. */
+    protected static function prefijoDian(): ?string
+    {
+        return once(fn () => app(SupportDocumentNumberer::class)
+            ->resolucion((int) auth()->user()?->company_id)?->prefix);
     }
 
     /**
@@ -611,6 +623,18 @@ class SupportDocumentResource extends Resource
                         'cancelled' => 'danger',
                         default => 'gray',
                     }),
+
+                Tables\Columns\TextColumn::make('dian_status')
+                    ->label('DIAN')
+                    ->formatStateUsing(fn (string $state) => PurchaseInvoice::DIAN_STATUSES[$state] ?? $state)
+                    ->placeholder('Sin enviar')
+                    ->badge()
+                    ->color(fn (string $state) => match ($state) {
+                        'accepted' => 'success',
+                        'rejected' => 'danger',
+                        default => 'warning',
+                    })
+                    ->tooltip(fn (PurchaseInvoice $record) => $record->dian_error_message),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('status')->label('Estado')->options(PurchaseInvoice::STATUSES),
