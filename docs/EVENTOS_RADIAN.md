@@ -202,6 +202,7 @@ no meses después.
 
 | Lo que sale | Qué pasa realmente |
 |---|---|
+| «Xml con CUFE … no encontrado» | No es un rechazo de la DIAN: en el proveedor, los eventos de esa empresa apuntan a **habilitación**. Tienen su propio ambiente (`event_type_environment_id`), distinto del de facturación. Se corrige volviendo a aplicar «Producción» en la configuración DIAN de la empresa. |
 | `LGC62` o «la factura no es a crédito» | Los eventos RADIAN solo aplican a facturas a crédito. En una de contado no hay nada que registrar. |
 | «Este documento ya tiene registrado el evento 030» | Ya está hecho. Mira «Ya registrados ante la DIAN» en el formulario. |
 | «La DIAN exige registrar antes: …» | Falta un eslabón de la cadena. Regístralo y vuelve. |

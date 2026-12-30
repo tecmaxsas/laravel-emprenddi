@@ -253,6 +253,11 @@ class DianApiClient
             'type_environment_id' => $environment,
             'payroll_type_environment_id' => $payrollEnvironment ?? $environment,
             'eqdocs_type_environment_id' => $environment,
+            // Los eventos RADIAN tienen su propio ambiente y nacen en
+            // habilitación. Sin mandarlo, la empresa factura en producción
+            // pero sus eventos buscan la factura en el ambiente de pruebas y
+            // vuelven con «Xml con CUFE … no encontrado».
+            'event_type_environment_id' => $environment,
         ]);
     }
 

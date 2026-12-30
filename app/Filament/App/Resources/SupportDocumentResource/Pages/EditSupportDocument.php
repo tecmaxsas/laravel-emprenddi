@@ -4,6 +4,7 @@ namespace App\Filament\App\Resources\SupportDocumentResource\Pages;
 
 use App\Filament\App\Resources\SupportDocumentResource;
 use App\Models\PurchaseInvoice;
+use App\Services\Purchases\PurchaseInvoiceEngine;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Validation\ValidationException;
@@ -28,27 +29,22 @@ class EditSupportDocument extends EditRecord
             ]);
         }
 
-        $subtotal = 0;
-        $discount = 0;
-        $tax = 0;
-        $total = 0;
-        $lineNum = 1;
-
-        $data['lines'] = collect($data['lines'] ?? [])->map(function ($line) use (&$lineNum, &$subtotal, &$discount, &$tax, &$total) {
-            $line['line_number'] = $lineNum++;
-            $subtotal += (float) ($line['subtotal'] ?? 0);
-            $discount += (float) ($line['discount_amount'] ?? 0);
-            $tax += (float) ($line['tax_amount'] ?? 0);
-            $total += (float) ($line['total'] ?? 0);
-
-            return $line;
-        })->all();
-
-        $data['subtotal'] = $subtotal;
-        $data['discount_total'] = $discount;
-        $data['tax_total'] = $tax;
-        $data['total'] = $total;
+        // Los totales NO se calculan aquí: las líneas y las retenciones se
+        // guardan por relación, así que Filament ya las sacó de `$data` y la
+        // suma daba $0. Se recalculan al terminar, con lo ya guardado.
 
         return $data;
+    }
+
+    protected function afterSave(): void
+    {
+        app(PurchaseInvoiceEngine::class)->recalculateTotals($this->record->fresh());
+        $this->record->refresh();
+    }
+
+    /** A la ficha, que es donde se contabiliza y se registra el pago. */
+    protected function getRedirectUrl(): string
+    {
+        return SupportDocumentResource::getUrl('view', ['record' => $this->record]);
     }
 }

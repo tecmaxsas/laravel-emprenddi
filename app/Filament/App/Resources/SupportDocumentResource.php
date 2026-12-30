@@ -11,6 +11,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\Tax;
 use App\Models\ThirdParty;
 use App\Support\ProductOptions;
+use App\Support\RetentionBase;
 use App\Support\TaxOptions;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -166,7 +167,7 @@ class SupportDocumentResource extends Resource
                                 ->options(fn () => ProductOptions::initial('purchase'))
                                 ->getSearchResultsUsing(fn (string $search) => ProductOptions::search('purchase', $search))
                                 ->getOptionLabelUsing(fn ($value) => ProductOptions::label($value))
-                                ->afterStateUpdated(function ($state, Forms\Set $set) {
+                                ->afterStateUpdated(function ($state, Forms\Set $set, Forms\Get $get) {
                                     if (! $state) {
                                         return;
                                     }
@@ -177,6 +178,10 @@ class SupportDocumentResource extends Resource
                                     $set('description', $product->name);
                                     $set('unit_cost', (float) $product->default_purchase_price);
                                     $set('tax_id', $product->default_purchase_tax_id);
+                                    // Escribir los campos desde aquí no
+                                    // dispara su recálculo: sin esto, quien
+                                    // acepta el costo sugerido guarda en $0.
+                                    self::recomputeLine($set, $get);
                                 })
                                 ->columnSpan(['default' => 1, 'md' => 6, 'xl' => 5]),
 
@@ -277,8 +282,10 @@ class SupportDocumentResource extends Resource
                         ->orderColumn('line_number'),
                 ]),
 
+            self::retencionesSection(),
+
             Forms\Components\Section::make('Totales')
-                ->columns(['default' => 2, 'xl' => 4])
+                ->columns(['default' => 2, 'xl' => 3])
                 ->schema([
                     Forms\Components\Placeholder::make('subtotal_display')
                         ->label('Subtotal')
@@ -298,6 +305,15 @@ class SupportDocumentResource extends Resource
                         ->label('TOTAL')
                         ->content(fn (Forms\Get $get) => self::cifra(
                             self::sumaDeLineas($get, 'total'), destacada: true)),
+                    Forms\Components\Placeholder::make('retention_display')
+                        ->label('Retenciones')
+                        ->content(fn (Forms\Get $get) => self::cifra(-self::sumaDeRetenciones($get))),
+                    // Lo que de verdad se le gira al proveedor, y contra lo que
+                    // se mide el saldo pendiente.
+                    Forms\Components\Placeholder::make('net_payable_display')
+                        ->label('NETO A PAGAR')
+                        ->content(fn (Forms\Get $get) => self::cifra(
+                            self::sumaDeLineas($get, 'total') - self::sumaDeRetenciones($get), destacada: true)),
                 ]),
 
             Forms\Components\Textarea::make('notes')
@@ -305,6 +321,103 @@ class SupportDocumentResource extends Resource
                 ->rows(2)
                 ->columnSpanFull(),
         ]);
+    }
+
+    /**
+     * Lo que la empresa le retiene al proveedor (retefuente, ReteICA, ReteIVA).
+     *
+     * El motor contable ya las sabía contabilizar; faltaba dónde escribirlas.
+     */
+    protected static function retencionesSection(): Forms\Components\Section
+    {
+        return Forms\Components\Section::make('Retenciones')
+            ->description('Retención en la fuente, ReteICA o ReteIVA. No se le paga al proveedor sino a la '
+                .'entidad de impuestos, así que se descuenta del neto a pagar.')
+            ->schema([
+                Forms\Components\Repeater::make('retentions')
+                    ->relationship('retentions')
+                    ->label('')
+                    ->schema([
+                        Forms\Components\Select::make('tax_id')
+                            ->label('Tipo de retención')
+                            ->required()
+                            ->live()
+                            ->searchable()
+                            ->options(fn () => TaxOptions::retentions('purchase'))
+                            ->getOptionLabelUsing(fn ($value) => ($t = Tax::find($value))
+                                ? TaxOptions::longLabel($t)
+                                : null)
+                            ->afterStateUpdated(function ($state, Forms\Set $set, Forms\Get $get) {
+                                $tax = $state ? Tax::find($state) : null;
+
+                                if (! $tax) {
+                                    return;
+                                }
+
+                                $set('tax_code', $tax->code);
+                                $set('tax_name', $tax->name);
+                                $set('tax_type', $tax->type);
+                                $set('rate', (float) $tax->rate);
+                                // Siempre la base del tipo elegido: pasar de
+                                // retefuente a ReteIVA cambia subtotal por IVA.
+                                $set('base_amount', RetentionBase::deLineas($tax->type, $get('../../lines')));
+
+                                self::recomputeRetention($set, $get);
+                            })
+                            ->columnSpan(['default' => 1, 'md' => 6, 'xl' => 5]),
+
+                        Forms\Components\TextInput::make('base_amount')
+                            ->label('Base')
+                            ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
+                            ->minValue(0)
+                            ->prefix('$')
+                            ->default(0)
+                            ->required()
+                            ->live(onBlur: true)
+                            ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeRetention($set, $get))
+                            ->helperText('Se sugiere sola. Si cambias las líneas después, revísala.')
+                            ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 3]),
+
+                        Forms\Components\TextInput::make('rate')
+                            ->label('%')
+                            ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
+                            ->disabled()
+                            ->dehydrated()
+                            ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 1]),
+
+                        Forms\Components\TextInput::make('amount')
+                            ->label('Valor retenido')
+                            ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
+                            ->prefix('$')
+                            ->disabled()
+                            ->dehydrated()
+                            ->default(0)
+                            ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 3]),
+
+                        Forms\Components\Hidden::make('tax_code')->default(''),
+                        Forms\Components\Hidden::make('tax_name')->default(''),
+                        Forms\Components\Hidden::make('tax_type')->default(''),
+                    ])
+                    ->columns(['default' => 1, 'md' => 6, 'xl' => 12])
+                    ->defaultItems(0)
+                    ->live()
+                    ->addActionLabel('+ Añadir retención'),
+            ]);
+    }
+
+    /** El valor retenido sale de la base por la tarifa. */
+    protected static function recomputeRetention(Forms\Set $set, Forms\Get $get): void
+    {
+        $set('amount', round((float) ($get('base_amount') ?? 0) * ((float) ($get('rate') ?? 0) / 100), 2));
+    }
+
+    protected static function sumaDeRetenciones(Forms\Get $get): float
+    {
+        return round(collect($get('retentions') ?? [])
+            ->sum(fn ($r) => (float) ($r['amount'] ?? 0)), 2);
     }
 
     /**
