@@ -283,18 +283,21 @@ class ThirdPartyResource extends Resource
                             Forms\Components\TextInput::make('credit_limit')
                                 ->label('Cupo de crédito')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->prefix('$')
                                 ->default(0),
 
                             Forms\Components\TextInput::make('credit_days')
                                 ->label('Días de crédito')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->default(0),
 
                             Forms\Components\TextInput::make('payment_terms_days')
                                 ->label('Días de pago')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->default(0)
                                 ->helperText('Aplicable a proveedores.'),
@@ -313,6 +316,7 @@ class ThirdPartyResource extends Resource
                                 ->helperText('Lo que este cliente ya debía cuando empezaste a usar Emprenddi. '
                                     .'Abre su estado de cuenta y cuenta para el cupo de crédito.')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->prefix('$')
                                 ->default(0)
                                 // Para que la fecha se vuelva obligatoria sin

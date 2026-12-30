@@ -77,6 +77,7 @@ class CategoryResource extends Resource
                     Forms\Components\TextInput::make('sort_order')
                         ->label('Orden')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(0),
 
                     Forms\Components\TextInput::make('icon')

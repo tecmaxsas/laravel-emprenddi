@@ -208,29 +208,10 @@ class DocumentoSoporteFormularioTest extends TestCase
             .implode("\n", $culpables));
     }
 
-    /**
-     * La rueda del ratón no cambia los valores.
-     *
-     * Un `<input type="number">` enfocado responde al scroll cambiando su
-     * valor. El usuario baja por el formulario para revisar, el puntero pasa
-     * por encima del costo unitario y la cifra cambia sin que nadie la toque.
-     * Es exactamente la queja de «no sé si quedó bien»: quedó mal, y no por
-     * culpa de quien digitó.
-     */
-    public function test_la_rueda_del_raton_no_cambia_las_cifras(): void
-    {
-        $fuente = file_get_contents(app_path('Filament/App/Resources/SupportDocumentResource.php'));
-
-        $numericos = substr_count($fuente, '->numeric()');
-        $guardados = substr_count($fuente, "'onwheel' => 'this.blur()'");
-
-        $this->assertGreaterThan(0, $numericos);
-        $this->assertSame(
-            $numericos,
-            $guardados,
-            "Hay {$numericos} campos numéricos y solo {$guardados} con el guardia de la rueda.",
-        );
-    }
+    // La rueda del ratón sobre un campo numérico la vigila
+    // CamposNumericosTest, que recorre todo app/Filament. Aquí había una
+    // comprobación igual pero solo de este archivo: sobraba, y dos sitios
+    // afirmando lo mismo es como terminan diciendo cosas distintas.
 
     /**
      * Las cifras se escriben como se escriben en Colombia.

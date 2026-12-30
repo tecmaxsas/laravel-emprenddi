@@ -47,6 +47,7 @@ class ExogenaManualEntryResource extends Resource
                     Forms\Components\TextInput::make('fiscal_year')
                         ->label('Año gravable')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(2020)
                         ->maxValue(2100)
                         ->default(now()->year - 1)
@@ -68,6 +69,7 @@ class ExogenaManualEntryResource extends Resource
                     Forms\Components\TextInput::make('amount')
                         ->label('Valor')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->required(),

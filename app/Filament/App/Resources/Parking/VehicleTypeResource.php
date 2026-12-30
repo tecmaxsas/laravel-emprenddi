@@ -51,7 +51,7 @@ class VehicleTypeResource extends Resource
                 ->placeholder('🚗 o heroicon-o-truck'),
 
             Forms\Components\TextInput::make('sort_order')
-                ->label('Orden')->numeric()->default(0),
+                ->label('Orden')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(0),
 
             Forms\Components\Toggle::make('active')
                 ->label('Activo')->default(true)->columnSpanFull(),

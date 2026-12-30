@@ -95,6 +95,7 @@ class AppointmentResource extends Resource
                     Forms\Components\TextInput::make('price')
                         ->label('Precio')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->minValue(0)
                         ->helperText('Se usa al precargar la venta en el POS.'),

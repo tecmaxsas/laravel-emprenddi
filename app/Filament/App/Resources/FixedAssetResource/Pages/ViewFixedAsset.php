@@ -41,6 +41,7 @@ class ViewFixedAsset extends ViewRecord
                     Forms\Components\TextInput::make('sale_price')
                         ->label('Precio de venta')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->default(0)
                         ->minValue(0)

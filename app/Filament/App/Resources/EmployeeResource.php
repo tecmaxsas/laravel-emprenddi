@@ -163,6 +163,7 @@ class EmployeeResource extends Resource
                     Forms\Components\TextInput::make('housing_interest_deduction')
                         ->label('Intereses de vivienda (mensual)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->helperText('Interés mensual del crédito de vivienda. Tope legal: 100 UVT.'),
@@ -170,6 +171,7 @@ class EmployeeResource extends Resource
                     Forms\Components\TextInput::make('prepaid_health_deduction')
                         ->label('Medicina prepagada (mensual)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->helperText('Pago mensual de medicina prepagada o seguros de salud. Tope: 16 UVT.'),
@@ -211,6 +213,7 @@ class EmployeeResource extends Resource
                     Forms\Components\TextInput::make('contrato.salary')
                         ->label('Salario')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->required(),

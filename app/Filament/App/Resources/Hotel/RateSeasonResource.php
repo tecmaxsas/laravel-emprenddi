@@ -111,6 +111,7 @@ class RateSeasonResource extends Resource
                     Forms\Components\TextInput::make('rate')
                         ->label('Tarifa por noche')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->required()
                         ->prefix('$'),
@@ -118,6 +119,7 @@ class RateSeasonResource extends Resource
                     Forms\Components\TextInput::make('extra_person_rate')
                         ->label('Persona adicional')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->helperText('Vacío = se usa el del tipo de habitación.'),
@@ -128,6 +130,7 @@ class RateSeasonResource extends Resource
                     Forms\Components\TextInput::make('priority')
                         ->label('Prioridad')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(1000)
                         ->default(0)

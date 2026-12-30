@@ -59,6 +59,7 @@ class InventoryTransferResource extends Resource
                     Forms\Components\TextInput::make('number')
                         ->label('Número')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->disabled()
                         ->dehydrated()
                         ->placeholder('Auto al guardar'),
@@ -155,6 +156,7 @@ class InventoryTransferResource extends Resource
                             Forms\Components\TextInput::make('quantity')
                                 ->label('Cantidad')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0.0001)
                                 ->required()
                                 ->default(1)

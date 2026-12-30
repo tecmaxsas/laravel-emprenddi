@@ -284,6 +284,7 @@ class CompanyResource extends Resource
                         TextInput::make('monto')
                             ->label('Valor en dolares')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->step(0.01)
                             ->required()
                             ->prefix('US$')

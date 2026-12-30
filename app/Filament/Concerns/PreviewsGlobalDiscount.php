@@ -47,6 +47,7 @@ trait PreviewsGlobalDiscount
                     Forms\Components\TextInput::make('global_discount_value')
                         ->label('Descuento')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->default(0)
                         ->live(onBlur: true)

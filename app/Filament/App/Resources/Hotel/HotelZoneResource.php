@@ -69,6 +69,7 @@ class HotelZoneResource extends Resource
             Forms\Components\TextInput::make('display_order')
                 ->label('Orden')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->default(0)
                 ->helperText('Define en qué orden salen las zonas en el mapa. Menor primero.'),
 

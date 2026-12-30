@@ -83,7 +83,7 @@ class BilliardRateResource extends Resource
                         ->helperText('Vacío = cualquier mesa de la sala. La que nombra el tipo gana.'),
 
                     Forms\Components\TextInput::make('priority')
-                        ->label('Prioridad')->numeric()->minValue(0)->default(0)
+                        ->label('Prioridad')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(0)
                         ->helperText('Mayor número gana cuando hay varias vigentes.'),
 
                     Forms\Components\DatePicker::make('valid_from')
@@ -123,15 +123,15 @@ class BilliardRateResource extends Resource
                             'tiered' => 'Valor de la hora fuera de los escalones',
                             default => 'Valor de la hora',
                         })
-                        ->numeric()->minValue(0)->prefix('$')->required(),
+                        ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->required(),
 
                     Forms\Components\TextInput::make('free_minutes')
-                        ->label('Minutos de cortesía')->numeric()->minValue(0)->default(0)
+                        ->label('Minutos de cortesía')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(0)
                         ->visible(fn (Forms\Get $get) => in_array($get('type'), ['per_hour', 'per_minute', 'tiered'], true))
                         ->helperText('Los primeros minutos que no se cobran.'),
 
                     Forms\Components\TextInput::make('minimum_minutes')
-                        ->label('Mínimo de minutos')->numeric()->minValue(0)->default(0)
+                        ->label('Mínimo de minutos')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(0)
                         ->visible(fn (Forms\Get $get) => in_array($get('type'), ['per_hour', 'per_minute', 'tiered'], true))
                         ->helperText('60 = se cobra mínimo una hora aunque jueguen veinte minutos.'),
 
@@ -160,11 +160,11 @@ class BilliardRateResource extends Resource
                         ->helperText('«Hora completa empezada» es lo más común: 1 h 10 min se cobran como 2 horas.'),
 
                     Forms\Components\TextInput::make('minimum_amount')
-                        ->label('Cobro mínimo')->numeric()->minValue(0)->prefix('$')
+                        ->label('Cobro mínimo')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')
                         ->helperText('Vacío = sin mínimo.'),
 
                     Forms\Components\TextInput::make('max_amount')
-                        ->label('Tope por cuenta')->numeric()->minValue(0)->prefix('$')
+                        ->label('Tope por cuenta')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')
                         ->helperText('Vacío = sin tope. Útil para la «mesa libre toda la noche».'),
 
                     Forms\Components\Toggle::make('per_player')
@@ -205,7 +205,7 @@ class BilliardRateResource extends Resource
                                 ->helperText('Si es menor que «Desde», la franja cruza la medianoche.'),
 
                             Forms\Components\TextInput::make('amount')
-                                ->label('Valor')->numeric()->minValue(0)->prefix('$')->required(),
+                                ->label('Valor')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->required(),
 
                             Forms\Components\CheckboxList::make('days')
                                 ->label('Días')
@@ -232,10 +232,10 @@ class BilliardRateResource extends Resource
                         ->defaultItems(0)
                         ->schema([
                             Forms\Components\TextInput::make('from_min')
-                                ->label('Desde (min)')->numeric()->minValue(0)->default(0)->required(),
+                                ->label('Desde (min)')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(0)->required(),
 
                             Forms\Components\TextInput::make('to_min')
-                                ->label('Hasta (min)')->numeric()->minValue(0)
+                                ->label('Hasta (min)')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)
                                 ->helperText('Vacío = hasta el final.'),
 
                             Forms\Components\Select::make('type')
@@ -249,7 +249,7 @@ class BilliardRateResource extends Resource
                                 ->selectablePlaceholder(false),
 
                             Forms\Components\TextInput::make('amount')
-                                ->label('Valor')->numeric()->minValue(0)->prefix('$')->required(),
+                                ->label('Valor')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->required(),
                         ]),
                 ])
                 ->visible(fn (Forms\Get $get) => $get('config.type') === 'tiered')

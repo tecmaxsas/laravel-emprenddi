@@ -84,6 +84,7 @@ class EditProduct extends EditRecord
                 Forms\Components\TextInput::make('quantity')
                     ->label('Cantidad a ajustar')
                     ->numeric()
+                    ->extraInputAttributes(['onwheel' => 'this.blur()'])
                     ->minValue(0.0001)
                     ->required()
                     ->helperText('La DIFERENCIA, no la existencia final.'),

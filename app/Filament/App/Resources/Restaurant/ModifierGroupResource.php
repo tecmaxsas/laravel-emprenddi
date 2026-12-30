@@ -59,6 +59,7 @@ class ModifierGroupResource extends Resource
                     Forms\Components\TextInput::make('display_order')
                         ->label('Orden de aparición')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(0),
 
                     Forms\Components\TextInput::make('description')
@@ -69,6 +70,7 @@ class ModifierGroupResource extends Resource
                     Forms\Components\TextInput::make('min_select')
                         ->label('Mínimo de opciones')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(0)
                         ->minValue(0)
                         ->helperText('0 = opcional'),
@@ -76,6 +78,7 @@ class ModifierGroupResource extends Resource
                     Forms\Components\TextInput::make('max_select')
                         ->label('Máximo de opciones')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(1)
                         ->minValue(1)
                         ->helperText('1 = radio, >1 = checkbox múltiple'),
@@ -113,6 +116,7 @@ class ModifierGroupResource extends Resource
                             Forms\Components\TextInput::make('price_delta')
                                 ->label('Δ precio')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->default(0)
                                 ->helperText('Negativo descuenta')
                                 ->prefix('$'),

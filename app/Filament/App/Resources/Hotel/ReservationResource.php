@@ -167,6 +167,7 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('adults')
                         ->label('Adultos')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(1)
                         ->required()
                         ->default(1)
@@ -176,6 +177,7 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('children')
                         ->label('Niños')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->default(0),
 
@@ -206,6 +208,7 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('rate_per_night')
                         ->label('Tarifa por noche')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->required()
                         ->prefix('$')
@@ -217,12 +220,14 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('nights')
                         ->label('Noches')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->disabled()
                         ->dehydrated(false),
 
                     Forms\Components\TextInput::make('estimated_total')
                         ->label('Total estimado')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->disabled()
                         ->dehydrated(false),
@@ -230,6 +235,7 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('deposit_amount')
                         ->label('Depósito pactado')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->default(0)
                         ->prefix('$')
@@ -445,6 +451,7 @@ class ReservationResource extends Resource
                         Forms\Components\TextInput::make('amount')
                             ->label('Valor recibido')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(1)
                             ->required()
                             ->prefix('$')

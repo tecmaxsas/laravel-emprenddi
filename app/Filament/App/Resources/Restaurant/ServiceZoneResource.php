@@ -78,6 +78,7 @@ class ServiceZoneResource extends Resource
             Forms\Components\TextInput::make('display_order')
                 ->label('Orden de aparición')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->default(0),
 
             Forms\Components\Toggle::make('active')

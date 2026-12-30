@@ -30,11 +30,11 @@ class ItemsRelationManager extends RelationManager
                     ->mapWithKeys(fn ($p) => [$p->id => "{$p->code} — {$p->name}"])
                     ->all()),
             Forms\Components\TextInput::make('price_before_tax')
-                ->label('Precio antes de IVA')->numeric()->minValue(0)->prefix('$')->required(),
+                ->label('Precio antes de IVA')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->required(),
             Forms\Components\TextInput::make('tax_amount')
-                ->label('Monto IVA')->numeric()->minValue(0)->prefix('$')->default(0),
+                ->label('Monto IVA')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->default(0),
             Forms\Components\TextInput::make('price_at_public')
-                ->label('Precio al público (con IVA)')->numeric()->minValue(0)->prefix('$')->required()
+                ->label('Precio al público (con IVA)')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->required()
                 ->helperText('Se muestra en el pedido y en el PDF.'),
         ]);
     }

@@ -133,6 +133,7 @@ class ListRooms extends ListRecords
                             ->label('Desde')
                             ->required()
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(0)
                             ->default(101)
                             ->live(onBlur: true),
@@ -141,6 +142,7 @@ class ListRooms extends ListRecords
                             ->label('Hasta')
                             ->required()
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(0)
                             ->default(112)
                             ->live(onBlur: true),
@@ -148,6 +150,7 @@ class ListRooms extends ListRecords
                         Forms\Components\TextInput::make('step')
                             ->label('Salto')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(1)
                             ->default(1)
                             ->live(onBlur: true),

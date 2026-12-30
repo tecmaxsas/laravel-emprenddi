@@ -59,6 +59,7 @@ class PaymentsRelationManager extends RelationManager
                 ->label('Monto')
                 ->required()
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0.01)
                 ->prefix('$')
                 ->default(fn () => $this->topeDelPago($corrigiendo))

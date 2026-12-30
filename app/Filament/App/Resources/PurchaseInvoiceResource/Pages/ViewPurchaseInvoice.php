@@ -128,6 +128,7 @@ class ViewPurchaseInvoice extends ViewRecord
                     Forms\Components\TextInput::make('amount')
                         ->label('Valor pagado')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->required(fn (Forms\Get $get) => (bool) $get('pagar_ahora'))
                         ->visible(fn (Forms\Get $get) => (bool) $get('pagar_ahora'))
@@ -222,7 +223,7 @@ class ViewPurchaseInvoice extends ViewRecord
                 ->form([
                     Forms\Components\TextInput::make('multiplier')
                         ->label('Multiplicador de cantidad')
-                        ->numeric()->minValue(1)->maxValue(100)->default(1)
+                        ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->maxValue(100)->default(1)
                         ->helperText('1 = una etiqueta por unidad recibida. 2 = doble. Etc.')
                         ->required(),
                 ])

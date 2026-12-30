@@ -380,7 +380,7 @@ class ReceivedDocumentResource extends Resource
                     ->visible(fn (Forms\Get $get) => (bool) $get('pagar_ahora'))
                     ->schema([
                         Forms\Components\TextInput::make('amount')
-                            ->label('Valor pagado')->numeric()->minValue(0.01)->prefix('$')->required(),
+                            ->label('Valor pagado')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0.01)->prefix('$')->required(),
                         Forms\Components\DatePicker::make('date')
                             ->label('Fecha del pago')->native(false)->required(),
                         Forms\Components\Select::make('payment_method')

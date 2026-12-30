@@ -47,6 +47,7 @@ class ContractsRelationManager extends RelationManager
             Forms\Components\TextInput::make('salary')
                 ->label('Salario')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->prefix('$')
                 ->required(),

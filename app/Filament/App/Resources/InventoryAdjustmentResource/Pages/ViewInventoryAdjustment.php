@@ -62,7 +62,7 @@ class ViewInventoryAdjustment extends ViewRecord
                 ->form([
                     Forms\Components\TextInput::make('multiplier')
                         ->label('Multiplicador de cantidad')
-                        ->numeric()->minValue(1)->maxValue(100)->default(1)
+                        ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->maxValue(100)->default(1)
                         ->required(),
                 ])
                 ->action(function (InventoryAdjustment $r, array $data, $livewire) {

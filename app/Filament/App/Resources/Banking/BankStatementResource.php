@@ -171,7 +171,7 @@ class BankStatementResource extends Resource
 
                 Forms\Components\TextInput::make('closing_balance')
                     ->label('Saldo final del extracto')
-                    ->numeric()->prefix('$')
+                    ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->prefix('$')
                     ->helperText('Es contra lo que se mide si la conciliación cuadró.'),
 
                 Forms\Components\Section::make('Qué columna es cada cosa')
@@ -180,11 +180,11 @@ class BankStatementResource extends Resource
                     ->schema([
                         Forms\Components\TextInput::make('header_row')
                             ->label('Los datos empiezan en la fila')
-                            ->numeric()->minValue(1)->default(2)->required()
+                            ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->default(2)->required()
                             ->helperText('Sin contar membretes ni la fila de títulos.'),
 
                         Forms\Components\TextInput::make('date_column')
-                            ->label('Fecha')->numeric()->minValue(1)->required(),
+                            ->label('Fecha')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->required(),
 
                         Forms\Components\Select::make('date_format')
                             ->label('Formato de la fecha')->native(false)
@@ -200,24 +200,24 @@ class BankStatementResource extends Resource
                             ->helperText('03/04/2026 puede ser marzo o abril: hay que decirlo.'),
 
                         Forms\Components\TextInput::make('description_column')
-                            ->label('Descripción')->numeric()->minValue(1),
+                            ->label('Descripción')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1),
 
                         Forms\Components\TextInput::make('reference_column')
-                            ->label('Referencia')->numeric()->minValue(1),
+                            ->label('Referencia')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1),
 
                         Forms\Components\TextInput::make('amount_column')
-                            ->label('Valor (una sola columna)')->numeric()->minValue(1)
+                            ->label('Valor (una sola columna)')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)
                             ->helperText('Si el banco trae un valor con signo.'),
 
                         Forms\Components\TextInput::make('debit_column')
-                            ->label('Débito (salidas)')->numeric()->minValue(1)
+                            ->label('Débito (salidas)')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)
                             ->helperText('Si trae dos columnas.'),
 
                         Forms\Components\TextInput::make('credit_column')
-                            ->label('Crédito (entradas)')->numeric()->minValue(1),
+                            ->label('Crédito (entradas)')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1),
 
                         Forms\Components\TextInput::make('balance_column')
-                            ->label('Saldo')->numeric()->minValue(1),
+                            ->label('Saldo')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1),
                     ]),
             ])
             ->fillForm(function () {

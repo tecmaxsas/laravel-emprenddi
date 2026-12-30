@@ -95,7 +95,7 @@ class SubscriptionResource extends Resource
             Forms\Components\DatePicker::make('starts_at')->label('Inicia')->required(),
             Forms\Components\DatePicker::make('ends_at')->label('Termina')->required()->afterOrEqual('starts_at'),
 
-            Forms\Components\TextInput::make('price_paid')->label('Precio pagado')->numeric()->prefix('$')->required(),
+            Forms\Components\TextInput::make('price_paid')->label('Precio pagado')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->prefix('$')->required(),
             Forms\Components\Select::make('currency')->options(['COP' => 'COP', 'USD' => 'USD'])->required(),
 
             Forms\Components\Textarea::make('notes')->label('Notas')->rows(2)->columnSpanFull(),

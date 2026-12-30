@@ -71,6 +71,7 @@ class CreditDebitNoteResource extends Resource
                     Forms\Components\TextInput::make('number')
                         ->label('Número')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->disabled()
                         ->dehydrated()
                         ->placeholder('Auto al guardar'),
@@ -182,6 +183,7 @@ class CreditDebitNoteResource extends Resource
                     Forms\Components\TextInput::make('refund_amount')
                         ->label('Valor devuelto')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->default(0)
                         ->visible(fn (Forms\Get $get) => $get('type') === 'credit'
@@ -224,21 +226,21 @@ class CreditDebitNoteResource extends Resource
 
                             Forms\Components\TextInput::make('quantity')
                                 ->label('Cant.')
-                                ->numeric()->minValue(0)->default(1)->required()
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(1)->required()
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
                                 ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
 
                             Forms\Components\TextInput::make('unit_price')
                                 ->label('Precio unit.')
-                                ->numeric()->minValue(0)->prefix('$')->default(0)->required()
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->default(0)->required()
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
                                 ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 3]),
 
                             Forms\Components\TextInput::make('discount_percentage')
                                 ->label('Desc. %')
-                                ->numeric()->minValue(0)->maxValue(100)->default(0)
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->maxValue(100)->default(0)
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
                                 ->columnSpan(['default' => 1, 'md' => 2, 'xl' => 2]),
@@ -255,7 +257,7 @@ class CreditDebitNoteResource extends Resource
                                 ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recomputeLine($set, $get))
                                 ->columnSpan(['default' => 1, 'md' => 3, 'xl' => 3]),
 
-                            Forms\Components\TextInput::make('total')->label('Total')->numeric()->prefix('$')->disabled()->dehydrated()->default(0)->columnSpan(['default' => 1, 'md' => 3, 'xl' => 2]),
+                            Forms\Components\TextInput::make('total')->label('Total')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->prefix('$')->disabled()->dehydrated()->default(0)->columnSpan(['default' => 1, 'md' => 3, 'xl' => 2]),
 
                             Forms\Components\Hidden::make('subtotal')->default(0),
                             Forms\Components\Hidden::make('discount_amount')->default(0),

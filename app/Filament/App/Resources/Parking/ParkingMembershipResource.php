@@ -142,7 +142,7 @@ class ParkingMembershipResource extends Resource
                         ->columnSpan(2),
 
                     Forms\Components\TextInput::make('amount')
-                        ->label('Monto')->numeric()->minValue(0)->prefix('$')->required()
+                        ->label('Monto')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->required()
                         ->helperText('Mensual para individual · Total del convenio para corporate.'),
                 ]),
 

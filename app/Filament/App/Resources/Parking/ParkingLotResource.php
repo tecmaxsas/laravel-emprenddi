@@ -53,7 +53,7 @@ class ParkingLotResource extends Resource
                     Forms\Components\TextInput::make('city')->label('Ciudad')->maxLength(100),
                     Forms\Components\TextInput::make('phone')->label('Teléfono')->tel()->maxLength(30),
                     Forms\Components\TextInput::make('total_capacity')
-                        ->label('Capacidad total')->numeric()->minValue(0)
+                        ->label('Capacidad total')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)
                         ->helperText('Opcional. Solo se usa para alertas de aforo.'),
                     Forms\Components\Toggle::make('active')->label('Activo')->default(true),
                 ]),

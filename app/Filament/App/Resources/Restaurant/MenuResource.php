@@ -251,6 +251,7 @@ class MenuResource extends Resource
                                             Forms\Components\TextInput::make('price')
                                                 ->label('Precio')
                                                 ->numeric()
+                                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                                 ->prefix('$')
                                                 ->default(0)
                                                 ->required(),

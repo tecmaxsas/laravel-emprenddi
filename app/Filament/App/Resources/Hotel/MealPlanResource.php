@@ -84,6 +84,7 @@ class MealPlanResource extends Resource
                     Forms\Components\TextInput::make('sort_order')
                         ->label('Orden')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(0),
 
                     Forms\Components\Textarea::make('description')
@@ -109,6 +110,7 @@ class MealPlanResource extends Resource
                             Forms\Components\TextInput::make('price_per_adult')
                                 ->label('Por adulto, por noche')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->default(0)
                                 ->prefix('$'),
@@ -116,6 +118,7 @@ class MealPlanResource extends Resource
                             Forms\Components\TextInput::make('price_per_child')
                                 ->label('Por niño, por noche')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->default(0)
                                 ->prefix('$')

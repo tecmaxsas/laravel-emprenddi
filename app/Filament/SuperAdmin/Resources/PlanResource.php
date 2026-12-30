@@ -57,6 +57,7 @@ class PlanResource extends Resource
                     Forms\Components\TextInput::make('price')
                         ->label('Precio')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->default(0)
@@ -83,6 +84,7 @@ class PlanResource extends Resource
                     Forms\Components\TextInput::make('trial_days')
                         ->label('Días de prueba')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(365)
                         ->default(0)
@@ -105,6 +107,7 @@ class PlanResource extends Resource
                     collect(Plan::LIMIT_KEYS)->map(fn ($label, $key) => Forms\Components\TextInput::make("limits.{$key}")
                         ->label($label)
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->placeholder('Ilimitado'))
                     ->values()
@@ -127,6 +130,7 @@ class PlanResource extends Resource
                     Forms\Components\TextInput::make('sort_order')
                         ->label('Orden')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(0),
                 ]),
         ]);

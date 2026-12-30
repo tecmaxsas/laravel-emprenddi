@@ -60,6 +60,7 @@ class CurrencyResource extends Resource
             Forms\Components\TextInput::make('decimals')
                 ->label('Decimales')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->maxValue(6)
                 ->default(2),

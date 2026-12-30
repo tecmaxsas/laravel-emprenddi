@@ -161,7 +161,7 @@ class ViewOrder extends ViewRecord
                                             ])->all();
                                     }),
                                 Forms\Components\TextInput::make('quantity')
-                                    ->label('Cantidad')->numeric()->minValue(0.001)->required(),
+                                    ->label('Cantidad')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0.001)->required(),
                             ])
                             ->defaultItems(1)
                             ->columns(2),

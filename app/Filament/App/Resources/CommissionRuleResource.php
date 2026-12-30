@@ -63,6 +63,7 @@ class CommissionRuleResource extends Resource
                         ->label('Porcentaje de comisión')
                         ->required()
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(100)
                         ->step(0.01)

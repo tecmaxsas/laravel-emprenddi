@@ -110,12 +110,12 @@ class ListParkingSpaces extends ListRecords
                     Forms\Components\Grid::make(3)->schema([
                         Forms\Components\TextInput::make('from_number')
                             ->label('Desde')->required()->live(onBlur: true)
-                            ->numeric()->minValue(0)->default(1)
+                            ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(1)
                             ->visible(fn (Get $get) => $get('mode') !== ParkingSpaceBulkCreator::MODE_ALPHA),
 
                         Forms\Components\TextInput::make('to_number')
                             ->label('Hasta')->required()->live(onBlur: true)
-                            ->numeric()->minValue(0)->default(30)
+                            ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->default(30)
                             ->visible(fn (Get $get) => $get('mode') !== ParkingSpaceBulkCreator::MODE_ALPHA),
 
                         Forms\Components\TextInput::make('from_letter')
@@ -141,7 +141,7 @@ class ListParkingSpaces extends ListRecords
                             ->visible(fn (Get $get) => $get('mode') !== ParkingSpaceBulkCreator::MODE_ALPHA),
 
                         Forms\Components\TextInput::make('step')
-                            ->label('Salto')->numeric()->minValue(1)->default(1)->live(onBlur: true)
+                            ->label('Salto')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->default(1)->live(onBlur: true)
                             ->helperText('1 = consecutivos. 2 = de dos en dos (pares/impares).'),
                     ]),
 

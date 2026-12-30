@@ -85,6 +85,7 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('guests')
                         ->label('Comensales')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(2)
                         ->minValue(1)
                         ->maxValue(50),
@@ -92,6 +93,7 @@ class ReservationResource extends Resource
                     Forms\Components\TextInput::make('duration_minutes')
                         ->label('Duración (min)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(90)
                         ->minValue(30)
                         ->maxValue(480)

@@ -109,6 +109,7 @@ class RoomResource extends Resource
             Forms\Components\TextInput::make('max_occupancy')
                 ->label('Ocupación máxima')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(1)
                 ->maxValue(20)
                 ->default(2)

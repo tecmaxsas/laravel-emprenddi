@@ -62,12 +62,14 @@ class NoveltiesRelationManager extends RelationManager
             Forms\Components\TextInput::make('quantity')
                 ->label('Cantidad (opcional)')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->helperText('Ej. número de horas. Solo informativo.'),
 
             Forms\Components\TextInput::make('amount')
                 ->label('Valor')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->prefix('$')
                 ->required(),

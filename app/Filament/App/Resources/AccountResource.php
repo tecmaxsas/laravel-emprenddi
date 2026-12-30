@@ -41,6 +41,7 @@ class AccountResource extends Resource
                 ->required()
                 ->maxLength(20)
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->live(onBlur: true)
                 ->unique(ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule
                     ->where('company_id', auth()->user()->company_id))
@@ -86,6 +87,7 @@ class AccountResource extends Resource
             Forms\Components\TextInput::make('level')
                 ->label('Nivel')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->required()
                 ->minValue(1)
                 ->maxValue(5)

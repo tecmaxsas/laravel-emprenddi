@@ -125,6 +125,7 @@ class BranchesRelationManager extends RelationManager
                         ->placeholder('El del NIT')
                         ->helperText('Es un sub-límite: nunca por encima del cupo del cliente')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0),
                 ]),
 

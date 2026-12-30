@@ -59,6 +59,7 @@ class GiftCardResource extends Resource
                     Forms\Components\TextInput::make('initial_balance')
                         ->label('Saldo inicial')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(1000)
                         ->prefix('$')
                         ->required()
@@ -69,6 +70,7 @@ class GiftCardResource extends Resource
                     Forms\Components\TextInput::make('current_balance')
                         ->label('Saldo actual')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->disabled()
                         ->dehydrated(false)
@@ -253,6 +255,7 @@ class GiftCardResource extends Resource
                         Forms\Components\TextInput::make('amount')
                             ->label('Monto')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(1)
                             ->prefix('$')
                             ->required(),

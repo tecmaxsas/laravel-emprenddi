@@ -101,6 +101,7 @@ class PrinterResource extends Resource
                     Forms\Components\TextInput::make('port')
                         ->label('Puerto')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(9100)
                         ->visible(fn (Forms\Get $get) => $get('connection_type') === 'network')
                         ->helperText('9100 = raw ESC/POS estándar.'),
@@ -123,6 +124,7 @@ class PrinterResource extends Resource
                     Forms\Components\TextInput::make('columns')
                         ->label('Ancho papel (columnas)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(48)
                         ->helperText('80mm = 48 cols, 58mm = 32 cols')
                         ->minValue(20)

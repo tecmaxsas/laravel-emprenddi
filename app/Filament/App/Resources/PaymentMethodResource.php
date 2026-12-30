@@ -67,6 +67,7 @@ class PaymentMethodResource extends Resource
                     Forms\Components\TextInput::make('sort_order')
                         ->label('Orden')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->default(0)
                         ->helperText('Menor = aparece primero en POS y formularios.'),

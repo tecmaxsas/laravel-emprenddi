@@ -78,6 +78,7 @@ class PayrollSettlementResource extends Resource
                     Forms\Components\TextInput::make('worked_days')
                         ->label('Días liquidados')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->required()
                         ->helperText('Calculado con la convención de 360 días (mes de 30). Ajustable.'),
@@ -85,6 +86,7 @@ class PayrollSettlementResource extends Resource
                     Forms\Components\TextInput::make('amount_indemnizacion')
                         ->label('Indemnización por despido')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->default(0)

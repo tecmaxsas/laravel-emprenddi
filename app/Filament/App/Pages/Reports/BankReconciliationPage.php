@@ -101,6 +101,7 @@ class BankReconciliationPage extends Page implements HasForms, HasTable
                     Forms\Components\TextInput::make('statement_closing_balance')
                         ->label('Saldo según extracto del banco')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->default(0)
                         ->live(onBlur: true)

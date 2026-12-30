@@ -39,6 +39,7 @@ class ExchangeRatesRelationManager extends RelationManager
             Forms\Components\TextInput::make('rate')
                 ->label('Tasa (unidades base por 1 unidad de la moneda)')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->required()
                 ->minValue(0.000001)
                 ->helperText(fn () => sprintf(

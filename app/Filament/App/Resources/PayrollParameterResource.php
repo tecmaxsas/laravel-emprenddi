@@ -42,6 +42,7 @@ class PayrollParameterResource extends Resource
                     Forms\Components\TextInput::make('year')
                         ->label('Año')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(2020)
                         ->maxValue(2100)
                         ->default(now()->year)
@@ -56,6 +57,7 @@ class PayrollParameterResource extends Resource
                     Forms\Components\TextInput::make('smmlv')
                         ->label('Salario mínimo (SMMLV)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->required(),
@@ -63,6 +65,7 @@ class PayrollParameterResource extends Resource
                     Forms\Components\TextInput::make('transport_allowance')
                         ->label('Auxilio de transporte')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->required(),
@@ -70,6 +73,7 @@ class PayrollParameterResource extends Resource
                     Forms\Components\TextInput::make('uvt')
                         ->label('UVT')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->prefix('$')
                         ->helperText('Unidad de Valor Tributario — se usará para la retención en la fuente.'),

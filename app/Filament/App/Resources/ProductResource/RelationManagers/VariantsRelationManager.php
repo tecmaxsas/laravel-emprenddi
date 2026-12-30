@@ -69,15 +69,15 @@ class VariantsRelationManager extends RelationManager
             Forms\Components\Group::make()->columns(3)->schema([
                 Forms\Components\TextInput::make('default_purchase_price')
                     ->label('Precio compra')
-                    ->numeric()->minValue(0)->prefix('$')->default(0),
+                    ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->default(0),
 
                 Forms\Components\TextInput::make('default_sale_price')
                     ->label('Precio venta')
-                    ->numeric()->minValue(0)->prefix('$')->default(0),
+                    ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->default(0),
 
                 Forms\Components\TextInput::make('min_sale_price')
                     ->label('Precio mín. venta')
-                    ->numeric()->minValue(0)->prefix('$'),
+                    ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$'),
             ])->columnSpanFull(),
 
             Forms\Components\Group::make()->columns(4)->schema([
@@ -182,12 +182,12 @@ class VariantsRelationManager extends RelationManager
                             ->schema([
                                 Forms\Components\TextInput::make('default_sale_price')
                                     ->label('Precio venta')
-                                    ->numeric()->minValue(0)->prefix('$')->default(0)
+                                    ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->default(0)
                                     ->helperText('Aplicado a todas las variantes generadas (luego puedes ajustar individualmente).'),
 
                                 Forms\Components\TextInput::make('default_purchase_price')
                                     ->label('Precio compra')
-                                    ->numeric()->minValue(0)->prefix('$')->default(0),
+                                    ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->prefix('$')->default(0),
                             ]),
                     ])
                     ->action(function (array $data) {

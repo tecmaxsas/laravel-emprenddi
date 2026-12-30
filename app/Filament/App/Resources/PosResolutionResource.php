@@ -79,6 +79,7 @@ class PosResolutionResource extends Resource
                         ->label('Rango desde')
                         ->required()
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(1)
                         ->default(1),
 
@@ -86,6 +87,7 @@ class PosResolutionResource extends Resource
                         ->label('Rango hasta')
                         ->required()
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(1)
                         ->gt('range_from'),
 
@@ -133,6 +135,7 @@ class PosResolutionResource extends Resource
                                 ->label('Próximo consecutivo')
                                 ->required()
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(1)
                                 ->default(1)
                                 ->helperText('Número con el que arranca esta sede.'),

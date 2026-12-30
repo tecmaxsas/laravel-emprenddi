@@ -42,6 +42,7 @@ class FiscalPeriodResource extends Resource
             Forms\Components\TextInput::make('year')
                 ->label('Año')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->required()
                 ->minValue(2000)
                 ->maxValue(2100)

@@ -85,6 +85,7 @@ class SubscriptionsRelationManager extends RelationManager
             Forms\Components\TextInput::make('price_paid')
                 ->label('Precio pagado')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->prefix('$')
                 ->default(0)

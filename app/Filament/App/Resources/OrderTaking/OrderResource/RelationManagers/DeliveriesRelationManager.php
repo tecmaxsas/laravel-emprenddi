@@ -256,7 +256,7 @@ class DeliveriesRelationManager extends RelationManager
                 ))),
 
             Forms\Components\TextInput::make('amount')
-                ->label('Monto')->numeric()->required()->prefix('$')
+                ->label('Monto')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->required()->prefix('$')
                 ->minValue(0.01)->maxValue($tope)
                 ->default($sugerido)
                 ->helperText('El tope es lo pendiente de este despacho. Si un pago cubre varias entregas, registra un abono en cada una.'),

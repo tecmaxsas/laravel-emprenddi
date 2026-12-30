@@ -317,6 +317,7 @@ class Settings extends Page implements HasForms
                     Forms\Components\TextInput::make('dv')
                         ->label('DV')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(9)
                         ->maxLength(1),
@@ -422,7 +423,7 @@ class Settings extends Page implements HasForms
 
                             Forms\Components\TextInput::make('labels_columns_per_sheet')
                                 ->label('Etiquetas por fila (solo modo Hoja)')
-                                ->numeric()->minValue(1)->maxValue(10)->default(3)
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->maxValue(10)->default(3)
                                 ->disabled(fn (Forms\Get $get) => $get('labels_print_mode') === 'roll')
                                 ->helperText(fn (Forms\Get $get) => $get('labels_print_mode') === 'roll'
                                     ? 'Ignorado en modo rollo: siempre 1 por página.'
@@ -452,7 +453,7 @@ class Settings extends Page implements HasForms
 
                             Forms\Components\TextInput::make('labels_width_mm')
                                 ->label('Ancho (mm)')
-                                ->numeric()->minValue(20)->maxValue(250)->default(50)
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(20)->maxValue(250)->default(50)
                                 ->live(onBlur: true)
                                 // Escribir una medida a mano cambia el selector a
                                 // «Personalizado»: dejarlo diciendo «50 × 25»
@@ -468,7 +469,7 @@ class Settings extends Page implements HasForms
 
                             Forms\Components\TextInput::make('labels_height_mm')
                                 ->label('Alto (mm)')
-                                ->numeric()->minValue(10)->maxValue(200)->default(30)
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(10)->maxValue(200)->default(30)
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn ($state, Forms\Set $set, Forms\Get $get) => $set(
                                     'labels_size_preset',
@@ -486,14 +487,14 @@ class Settings extends Page implements HasForms
                             // en blanco: se bota la mitad del rollo.
                             Forms\Components\TextInput::make('labels_roll_across')
                                 ->label('Etiquetas a lo ancho del rollo')
-                                ->numeric()->minValue(1)->maxValue(4)->default(1)
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->maxValue(4)->default(1)
                                 ->live(onBlur: true)
                                 ->visible(fn (Forms\Get $get) => $get('labels_print_mode') === 'roll')
                                 ->helperText('Mira el rollo: si trae dos etiquetas una al lado de la otra, pon 2. La mayoría trae 1.'),
 
                             Forms\Components\TextInput::make('labels_roll_gap_mm')
                                 ->label('Separación entre etiquetas (mm)')
-                                ->numeric()->minValue(0)->maxValue(20)->default(0)
+                                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->maxValue(20)->default(0)
                                 ->visible(fn (Forms\Get $get) => $get('labels_print_mode') === 'roll'
                                     && (int) $get('labels_roll_across') > 1)
                                 ->helperText('El espacio troquelado que queda entre una etiqueta y la de al lado. Si no estás seguro, mídelo con una regla.'),
@@ -590,6 +591,7 @@ class Settings extends Page implements HasForms
                     Forms\Components\TextInput::make('pos_delivery_fee')
                         ->label('Valor sugerido del domicilio')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->prefix('$')
                         ->default(0)
                         ->visible(fn (Forms\Get $get) => (bool) $get('pos_delivery_enabled'))
@@ -621,6 +623,7 @@ class Settings extends Page implements HasForms
                     Forms\Components\TextInput::make('pos_default_tip_percent')
                         ->label('Propina sugerida (%)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(50)
                         ->step(0.5)
@@ -630,6 +633,7 @@ class Settings extends Page implements HasForms
                     Forms\Components\TextInput::make('pos_discount_supervisor_threshold')
                         ->label('Umbral % para pedir aprobación de supervisor')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(100)
                         ->step(0.5)
@@ -815,7 +819,7 @@ class Settings extends Page implements HasForms
 
                     Forms\Components\TextInput::make('restaurant_precheck_tip_percent')
                         ->label('% de propina sugerida')
-                        ->numeric()->minValue(0)->maxValue(100)
+                        ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0)->maxValue(100)
                         ->default(PrecuentaSettings::PROPINA_POR_DEFECTO)
                         ->suffix('%')
                         ->visible(fn (Forms\Get $get) => (bool) $get('restaurant_precheck_enabled')
@@ -1033,6 +1037,7 @@ class Settings extends Page implements HasForms
                     ->label($meta['label'])
                     ->helperText($meta['description'])
                     ->numeric()
+                    ->extraInputAttributes(['onwheel' => 'this.blur()'])
                     ->minValue(0)
                     ->maxValue(120)
                     ->default((int) $meta['default'])
@@ -1284,6 +1289,7 @@ class Settings extends Page implements HasForms
                         ->label(AppointmentsSettings::FEATURES['default_duration_minutes']['label'])
                         ->helperText(AppointmentsSettings::FEATURES['default_duration_minutes']['description'])
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(5)
                         ->maxValue(480)
                         ->step(5)
@@ -1367,6 +1373,7 @@ class Settings extends Page implements HasForms
                     Forms\Components\TextInput::make('hotel_late_checkout_grace_minutes')
                         ->label('Minutos de gracia')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(0)
                         ->maxValue(360)
                         ->default(HotelSettings::HOLGURA_POR_DEFECTO)

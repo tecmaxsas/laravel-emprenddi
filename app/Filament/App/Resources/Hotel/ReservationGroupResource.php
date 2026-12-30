@@ -124,6 +124,7 @@ class ReservationGroupResource extends Resource
                             Forms\Components\TextInput::make('cantidad')
                                 ->label('Cuántas')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(1)
                                 ->maxValue(60)
                                 ->required()
@@ -132,12 +133,14 @@ class ReservationGroupResource extends Resource
                             Forms\Components\TextInput::make('adults')
                                 ->label('Adultos c/u')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(1)
                                 ->default(2),
 
                             Forms\Components\TextInput::make('rate_per_night')
                                 ->label('Tarifa pactada')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->prefix('$')
                                 ->helperText('Vacío = la del tipo o la temporada.'),

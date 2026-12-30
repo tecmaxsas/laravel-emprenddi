@@ -411,6 +411,7 @@ class CustomerStatementPage extends Page implements HasActions, HasForms
                 Forms\Components\TextInput::make('amount')
                     ->label('Valor')
                     ->numeric()
+                    ->extraInputAttributes(['onwheel' => 'this.blur()'])
                     ->minValue(1)
                     ->prefix('$')
                     ->required(),
@@ -708,6 +709,7 @@ class CustomerStatementPage extends Page implements HasActions, HasForms
             Forms\Components\TextInput::make('amount')
                 ->label('Valor')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(1)
                 ->prefix('$')
                 ->required(),

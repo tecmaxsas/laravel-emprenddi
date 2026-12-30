@@ -91,6 +91,7 @@ class TableResource extends Resource
                     Forms\Components\TextInput::make('capacity')
                         ->label('Capacidad (personas)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(4)
                         ->minValue(1)
                         ->maxValue(50),
@@ -109,6 +110,7 @@ class TableResource extends Resource
                     Forms\Components\TextInput::make('pos_x')
                         ->label('Pos. X')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(50)
                         ->minValue(0)
                         ->maxValue(1000),
@@ -116,6 +118,7 @@ class TableResource extends Resource
                     Forms\Components\TextInput::make('pos_y')
                         ->label('Pos. Y')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(50)
                         ->minValue(0)
                         ->maxValue(1000),
@@ -123,6 +126,7 @@ class TableResource extends Resource
                     Forms\Components\TextInput::make('width')
                         ->label('Ancho (px)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(80)
                         ->minValue(40)
                         ->maxValue(300),
@@ -130,6 +134,7 @@ class TableResource extends Resource
                     Forms\Components\TextInput::make('height')
                         ->label('Alto (px)')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(80)
                         ->minValue(40)
                         ->maxValue(300),

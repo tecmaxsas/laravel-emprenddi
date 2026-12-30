@@ -245,6 +245,7 @@ class ProductResource extends Resource
                             Forms\Components\TextInput::make('warranty_days')
                                 ->label('Días de garantía')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->maxValue(3650)
                                 ->default(0)
@@ -286,6 +287,7 @@ class ProductResource extends Resource
                         Forms\Components\TextInput::make('default_purchase_price')
                             ->label('Precio compra (default)')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(0)
                             ->prefix('$')
                             ->default(0),
@@ -293,6 +295,7 @@ class ProductResource extends Resource
                         Forms\Components\TextInput::make('default_sale_price')
                             ->label('Precio venta (default)')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(0)
                             ->prefix('$')
                             ->default(0)
@@ -304,6 +307,7 @@ class ProductResource extends Resource
                         Forms\Components\TextInput::make('min_sale_price')
                             ->label('Precio mínimo de venta')
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->minValue(0)
                             ->prefix('$')
                             ->helperText('No permite vender por debajo (si se define).'),
@@ -479,24 +483,28 @@ class ProductResource extends Resource
                             Forms\Components\TextInput::make('min_stock')
                                 ->label('Stock mín.')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->columnSpan(2),
 
                             Forms\Components\TextInput::make('max_stock')
                                 ->label('Stock máx.')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->columnSpan(2),
 
                             Forms\Components\TextInput::make('reorder_point')
                                 ->label('Punto reorden')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->columnSpan(2),
 
                             Forms\Components\TextInput::make('override_sale_price')
                                 ->label('Precio venta (override)')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->prefix('$')
                                 ->placeholder('— usa default —')
@@ -505,6 +513,7 @@ class ProductResource extends Resource
                             Forms\Components\TextInput::make('override_purchase_price')
                                 ->label('Precio compra (override)')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->prefix('$')
                                 ->placeholder('— usa default —')
@@ -519,6 +528,7 @@ class ProductResource extends Resource
                             Forms\Components\TextInput::make('initial_quantity')
                                 ->label('Cantidad inicial')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->default(0)
                                 ->dehydrated(false)
@@ -529,6 +539,7 @@ class ProductResource extends Resource
                             Forms\Components\TextInput::make('initial_unit_cost')
                                 ->label('Costo unitario inicial')
                                 ->numeric()
+                                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                                 ->minValue(0)
                                 ->prefix('$')
                                 ->dehydrated(false)
@@ -731,7 +742,7 @@ class ProductResource extends Resource
                     ->form([
                         Forms\Components\TextInput::make('qty')
                             ->label('Cantidad de etiquetas')
-                            ->numeric()->minValue(1)->maxValue(1000)->default(1)
+                            ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->maxValue(1000)->default(1)
                             ->required(),
                     ])
                     ->action(function (Product $record, array $data, $livewire) {
@@ -751,7 +762,7 @@ class ProductResource extends Resource
                     ->form([
                         Forms\Components\TextInput::make('qty_per_product')
                             ->label('Etiquetas por cada producto seleccionado')
-                            ->numeric()->minValue(1)->maxValue(1000)->default(1)
+                            ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(1)->maxValue(1000)->default(1)
                             ->required(),
                     ])
                     ->action(function ($records, array $data, $livewire) {

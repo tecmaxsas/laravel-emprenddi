@@ -27,6 +27,7 @@ class ListFixedAssets extends ListRecords
                     Forms\Components\TextInput::make('year')
                         ->label('Año')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->required()
                         ->default(now()->year),
                     Forms\Components\Select::make('month')

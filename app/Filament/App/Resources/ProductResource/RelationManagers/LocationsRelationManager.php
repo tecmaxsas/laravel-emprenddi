@@ -38,9 +38,9 @@ class LocationsRelationManager extends RelationManager
                 ->label('Activo en esta sede')
                 ->default(true),
 
-            Forms\Components\TextInput::make('min_stock')->label('Stock mínimo')->numeric()->minValue(0),
-            Forms\Components\TextInput::make('max_stock')->label('Stock máximo')->numeric()->minValue(0),
-            Forms\Components\TextInput::make('reorder_point')->label('Punto de reorden')->numeric()->minValue(0),
+            Forms\Components\TextInput::make('min_stock')->label('Stock mínimo')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0),
+            Forms\Components\TextInput::make('max_stock')->label('Stock máximo')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0),
+            Forms\Components\TextInput::make('reorder_point')->label('Punto de reorden')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->minValue(0),
 
             Forms\Components\TextInput::make('shelf_location')
                 ->label('Ubicación física')
@@ -50,12 +50,14 @@ class LocationsRelationManager extends RelationManager
             Forms\Components\TextInput::make('override_sale_price')
                 ->label('Precio de venta (override)')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->prefix('$')
                 ->helperText('Vacío = usa el precio del producto'),
 
             Forms\Components\TextInput::make('override_purchase_price')
                 ->label('Precio de compra (override)')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->prefix('$')
                 ->helperText('Vacío = usa el precio del producto'),
         ]);

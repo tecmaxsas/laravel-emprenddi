@@ -76,7 +76,7 @@ class BilliardTableResource extends Resource
                 ->helperText('«Mantenimiento» saca la mesa del mapa sin borrarla.'),
 
             Forms\Components\TextInput::make('sort_order')->label('Orden en el mapa')
-                ->numeric()->default(0),
+                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(0),
 
             Forms\Components\Toggle::make('active')->label('Activa')->default(true),
 

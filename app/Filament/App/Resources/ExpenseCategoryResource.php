@@ -105,6 +105,7 @@ class ExpenseCategoryResource extends Resource
                     Forms\Components\TextInput::make('sort_order')
                         ->label('Orden en la lista')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->default(999)
                         ->helperText('Las más usadas de primero.'),
 

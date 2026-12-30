@@ -59,7 +59,7 @@ class BilliardTableTypeResource extends Resource
                 ->helperText('Un emoji. Es lo que se ve en el tile del mapa del salón.'),
 
             Forms\Components\TextInput::make('sort_order')->label('Orden')
-                ->numeric()->default(0),
+                ->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(0),
 
             Forms\Components\Toggle::make('active')->label('Activo')->default(true),
         ]);

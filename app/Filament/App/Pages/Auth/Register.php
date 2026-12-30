@@ -139,6 +139,7 @@ class Register extends BaseRegister
                             ->label('Número de Identificación')
                             ->required()
                             ->numeric()
+                            ->extraInputAttributes(['onwheel' => 'this.blur()'])
                             ->maxLength(15)
                             ->live(onBlur: true)
                             ->unique('companies', 'nit', ignoreRecord: true)

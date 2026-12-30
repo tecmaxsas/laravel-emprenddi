@@ -458,16 +458,16 @@ class DianSettings extends Page implements HasForms
                     Forms\Components\TextInput::make('payroll_res_prefix')
                         ->label('Prefijo nómina')->placeholder('NI'),
                     Forms\Components\TextInput::make('payroll_res_from')
-                        ->label('Desde')->numeric()->default(1),
+                        ->label('Desde')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(1),
                     Forms\Components\TextInput::make('payroll_res_to')
-                        ->label('Hasta')->numeric()->default(99999999),
+                        ->label('Hasta')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(99999999),
 
                     Forms\Components\TextInput::make('payroll_note_res_prefix')
                         ->label('Prefijo nota de ajuste')->placeholder('NA'),
                     Forms\Components\TextInput::make('payroll_note_res_from')
-                        ->label('Desde')->numeric()->default(1),
+                        ->label('Desde')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(1),
                     Forms\Components\TextInput::make('payroll_note_res_to')
-                        ->label('Hasta')->numeric()->default(99999999),
+                        ->label('Hasta')->numeric()->extraInputAttributes(['onwheel' => 'this.blur()'])->default(99999999),
 
                     Forms\Components\Actions::make([
                         Forms\Components\Actions\Action::make('savePayrollResolutions')
@@ -504,6 +504,7 @@ class DianSettings extends Page implements HasForms
                     Forms\Components\TextInput::make('payroll_test_consecutive')
                         ->label('Próximo consecutivo de prueba')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(1)
                         ->helperText('Avanza con cada envío, aceptado o no: la DIAN no admite dos documentos con el mismo número.'),
 
@@ -1392,6 +1393,7 @@ class DianSettings extends Page implements HasForms
                     Forms\Components\TextInput::make('payroll_next_consecutive')
                         ->label('Próximo consecutivo')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->minValue(1)
                         ->default(1)
                         ->helperText('Avanza solo con cada envío. Solo cámbialo si estás migrando de otro sistema y traes una numeración en curso.'),
@@ -1445,12 +1447,14 @@ class DianSettings extends Page implements HasForms
                     Forms\Components\TextInput::make('res_range_from')
                         ->label('Rango desde')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->required()
                         ->minValue(1),
 
                     Forms\Components\TextInput::make('res_range_to')
                         ->label('Rango hasta')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->required()
                         ->minValue(1),
 
@@ -1518,6 +1522,7 @@ class DianSettings extends Page implements HasForms
                         ->label('Consecutivo actual')
                         ->helperText('Número que se usará en la próxima factura emitida desde esta sede.')
                         ->numeric()
+                        ->extraInputAttributes(['onwheel' => 'this.blur()'])
                         ->required()
                         ->minValue(1),
                 ]),

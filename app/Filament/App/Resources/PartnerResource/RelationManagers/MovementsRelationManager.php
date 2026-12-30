@@ -41,6 +41,7 @@ class MovementsRelationManager extends RelationManager
             Forms\Components\TextInput::make('quotas')
                 ->label('Cuotas / Acciones')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->default(0)
                 ->required()
@@ -49,12 +50,14 @@ class MovementsRelationManager extends RelationManager
             Forms\Components\TextInput::make('unit_value')
                 ->label('Valor nominal por cuota (opcional)')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->prefix('$'),
 
             Forms\Components\TextInput::make('amount')
                 ->label('Valor total del movimiento')
                 ->numeric()
+                ->extraInputAttributes(['onwheel' => 'this.blur()'])
                 ->minValue(0)
                 ->default(0)
                 ->required()
